@@ -1,0 +1,24 @@
+# 环境变量
+.env
+.env.*
+
+!.env.example
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# IDE
+.idea/
+.vscode/
+
+
+# 日志
+*.log
+logs/
+
+# 测试缓存
+.pytest_cache/
+.coverage

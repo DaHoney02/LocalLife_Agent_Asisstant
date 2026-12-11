@@ -10,7 +10,6 @@ def get_location_coordinate(
     location: Annotated[str, "要获取地图的地点的坐标，以“,”分割，经度在前，纬度在后，如117.500244,40.417801"],
 ):
     """地图获取工具，根据输入的地点经纬度返回地图图片"""
-    
     _ = load_dotenv(find_dotenv())
     amap_key = os.getenv("AMAP_API_KEY")
     base_url = "https://restapi.amap.com/v3/staticmap?"
@@ -25,6 +24,6 @@ def get_location_coordinate(
 
 # test the tool
 if __name__ == "__main__":
-    print(get_location_coordinate.args_schema.schema())
-    a=get_location_coordinate.invoke({"location": "117.500244,40.417801"})
+    print(get_location_coordinate.args_schema.model_json_schema())
+    a=get_location_coordinate.invoke({"location": "113.128893,29.369261"})
     print(a)

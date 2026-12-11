@@ -14,10 +14,10 @@ def save_info_and_clear_history(
 
 # test the tool
 if __name__ == "__main__":
-    print(save_info_and_clear_history.args_schema.schema())
+    print(save_info_and_clear_history.args_schema.model_json_schema())
     tool_call =     {
         "name": "save_info_and_clear_history",
-        "args": {"infomation_to_save": "2024年8月21日"},
+        "args": {"infomation_to_save": "2025年3月14日"},
         "id": "123",  # required
         "type": "tool_call",  # required
     }

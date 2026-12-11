@@ -18,6 +18,7 @@ def route_planning(
     url = f"{base_url}origin={origin}&destination={destination}&city={origin_city_code}&cityd={dest_city_code}&key={amap_key}"
     r = requests.get(url)
     result = r.json()
+    print('result: ',result)
     if result['status'] == '0':
         raise ValueError(f"获取从{origin}到{destination}的交通方案失败。请检查出发点、目的地和城市编码是否正确。错误信息: {result['info']}")
 
@@ -35,15 +36,16 @@ def route_planning(
             "duration": item['duration'],
             "walking_distance": item['walking_distance']
         })
+    print('routes: ',routes)
     return routes
 
 # test the tool
 if __name__ == "__main__":
-    print(route_planning.args_schema.schema())
+    print(route_planning.args_schema.model_json_schema())
     a=route_planning.invoke({
-        "origin": "126.634,45.774",
-        "destination": "127.954017,45.212528",
-        "origin_city_code": "0451",
-        "dest_city_code": "0451",
+        "origin": "113.129362,29.371356",
+        "destination": "112.960976,28.184095",
+        "origin_city_code": "0730",
+        "dest_city_code": "0730",
         })
     print(a)

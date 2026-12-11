@@ -25,6 +25,7 @@ def search_nearby_poi(
     url = f"{base_url}key={amap_key}&location={location}&keywords={keyword}&types={types}&city={city}&radius={radius}&offset={offset}&page={page}"
     r = requests.get(url)
     result = r.json()
+    print('result:',result)
 
     poi = keyword or types
     if result['status'] == '0':
@@ -52,11 +53,11 @@ def search_nearby_poi(
 
 # test the tool
 if __name__ == "__main__":
-    print(search_nearby_poi.args_schema.schema())
+    print(search_nearby_poi.args_schema.model_json_schema())
     a=search_nearby_poi.invoke({
-        "location": "116.473168,39.993015",
-        "city": "010",
+        "location": "113.129362,29.371356",
+        "city": "0730",
         # "keyword": "酒店",
-        "types": "外国餐厅|咖啡厅",
+        "types": "旅馆招待所|中餐厅",
         })
     print(a)
