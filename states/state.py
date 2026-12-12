@@ -1,9 +1,73 @@
-from typing import TypedDict, Annotated
+from typing import TypedDict, Annotated, NotRequired, Any
+
 from langgraph.graph.message import add_messages
 
 
 class PublicState(TypedDict):
+
+    # 对话消息
     messages: Annotated[list, add_messages]
+
+    # 原始用户需求
+    user_request: NotRequired[str]
+
+    # 提取后的结构化任务
+    tasks: NotRequired[list[dict[str, Any]]]
+
+    # 起始位置
+    start_location: NotRequired[str | None]
+
+    # 开始时间
+    start_time: NotRequired[str | None]
+
+    # 总预算
+    total_budget: NotRequired[str | None]
+
+    # 其他约束
+    constraints: NotRequired[list[str]]
+
+    # 地点搜索结果
+    place_candidates: NotRequired[list[dict[str, Any]]]
+
+    # 最终任务执行顺序
+    execution_order: NotRequired[list[dict[str, Any]]]
+
+    # 路线信息
+    route_segments: NotRequired[list[dict[str, Any]]]
+
+    # 最终生活事务计划
+    final_plan: NotRequired[dict[str, Any]]
+
+    # 校验问题
+    validation_issues: NotRequired[list[str]]
+
+    # 是否需要用户补充信息
+    needs_clarification: NotRequired[bool]
+
+    # 是否需要用户确认
+    needs_confirmation: NotRequired[bool]
+
+    # 当前工作流状态
+    status: NotRequired[str]
+
+    # 错误信息
+    errors: NotRequired[list[str]]
+
+    # 信息完整性检查
+    missing_fields: NotRequired[list[str]]
+
+    # 需要用户回答的问题
+    clarification_questions: NotRequired[list[str]]
+
+    # 非阻断性提示
+    non_blocking_warnings: NotRequired[list[str]]
+
+    # 是否等待用户补充信息
+    awaiting_user_input: NotRequired[bool]
+
+
+
+
 
 
 """

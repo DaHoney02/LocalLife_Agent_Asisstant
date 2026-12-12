@@ -1,80 +1,127 @@
-# Reference: https://langchain-ai.github.io/langgraph/tutorials/introduction/#part-2-enhancing-the-chatbot-with-tools
-from langgraph.graph import StateGraph, START
+from langgraph.graph import StateGraph, START, END
+
 from states.state import PublicState
-from langgraph.prebuilt import ToolNode, tools_condition
-from prompts.main import agent_prompt_template
-from tools import *
+from models.factory import LLMFactory
+from agents.task_agent import (
+    TaskExtractionAgent,
+    extract_tasks_node,
+    check_information_node,
+)
 
-def create_graph(model_name, is_async=True):
+from graph.nodes import create_search_places_node
+from services.place_adapter import amap_search_adapter
+
+
+def route_after_information_check(state: PublicState) -> str:
+    """
+    根据任务信息完整性决定下一步执行方向。
+    """
+
+    # 存在错误时结束当前流程
+    if state.get("status") == "failed":
+        return END
+
+    # 需要用户补充信息时暂停当前流程
+    if state.get("awaiting_user_input", False):
+        return END
+
+    # 信息完整，进入地点搜索
+    return "search_places"
+
+
+def create_graph(model_name: str, is_async: bool = True):
+    """
+    创建生活事务助手工作流。
+
+    工作流：
+        任务提取
+          ↓
+        信息检查
+          ↓
+        地点搜索
+    """
+
     graph = StateGraph(PublicState)
-    tools = [web_search,
-             get_location_coordinate,
-             get_attractions_information,
-             route_planning,
-             search_nearby_poi,
-             save_info_and_clear_history,
-            ]
 
-    if is_async:
-        from agents.agents import AsyncAgent as MainAgent
-
-    travel_agent = MainAgent(
-        model_name=model_name,
+    # 1. 初始化模型
+    llm = LLMFactory.get_llm(
+        model=model_name,
         temperature=0,
-        prompt_template=agent_prompt_template,
-        tools=tools)
-    # Pass the "__call__" function in the ChatterAgent class to add_node. This function will be called when the node is invoked.
-    # The function should be able to use extractor's 'llm' and 'prompt_template' attributes as they have been initialized when created
-    # the extractor instance.
-    graph.add_node("agent", travel_agent)
+    )
 
-    tool_node = ToolNode(tools)
-    graph.add_node("tools", tool_node)
+    # 2. 初始化任务提取 Agent
+    task_agent = TaskExtractionAgent(llm=llm)
 
-    graph.add_edge(START, "agent")
-    graph.add_conditional_edges("agent", tools_condition)  # Will either direct to a specific tool in tools or to the END node
-    graph.add_edge("tools", "agent")
+    # 3. 创建地点搜索节点
+    search_places_node = create_search_places_node(
+        search_func=amap_search_adapter
+    )
+
+    # 4. 注册 Graph 节点
+
+    # 任务提取
+    graph.add_node(
+        "extract_tasks",
+        lambda state: extract_tasks_node(state, task_agent),
+    )
+
+    # 信息完整性检查
+    graph.add_node(
+        "check_information",
+        check_information_node,
+    )
+
+    # 地点搜索
+    graph.add_node(
+        "search_places",
+        search_places_node,
+    )
+
+    # 5. 设置工作流连接
+
+    graph.add_edge(
+        START,
+        "extract_tasks",
+    )
+
+    graph.add_edge(
+        "extract_tasks",
+        "check_information",
+    )
+
+    graph.add_conditional_edges(
+        "check_information",
+        route_after_information_check,
+        {
+            "search_places": "search_places",
+            END: END,
+        },
+    )
+
+    graph.add_edge(
+        "search_places",
+        END,
+    )
+
     return graph
 
-def init_app(model_name, is_async=True):
-    graph = create_graph(model_name, is_async)
+
+def init_app(model_name: str, is_async: bool = True):
+    """
+    初始化并编译 LangGraph。
+    """
+
+    graph = create_graph(
+        model_name=model_name,
+        is_async=is_async,
+    )
+
     from langgraph.checkpoint.memory import InMemorySaver
+
     memory = InMemorySaver()
-    print('memory:',memory,dir(memory))
-    app = graph.compile(checkpointer=memory)
+
+    app = graph.compile(
+        checkpointer=memory,
+    )
+
     return app
-
-
-
-"""
-代码结构说明：
-1. 状态图工作流：
-   Agent -> 条件判断 -> 工具执行（如需要）-> 返回Agent -> ... 循环直至结束
-
-2. 关键节点：
-   - agent: 负责决策和生成响应
-   - tools: 负责执行具体工具操作
-
-3. 状态管理：
-   - 使用PublicState在各节点间传递状态
-   - 通过InMemorySaver实现状态持久化
-
-注意事项：
-1. 路径依赖：
-   - 需要确保agents.agents、states.state等模块路径正确
-   - 工具函数需要正确定义在tools模块中
-
-2. 异步模式：
-   - 当is_async=True时需要使用支持异步执行的LLM
-   - 需要整个运行时环境支持异步操作
-
-3. 工具调用：
-   - 工具函数需要符合langgraph的ToolNode调用规范
-   - 每个工具应有明确的输入输出类型定义
-
-4. 提示工程：
-   - agent_prompt_template需要合理设计以引导代理正确使用工具
-   - 建议在提示词中包含工具使用说明和格式要求
-   
-"""
-

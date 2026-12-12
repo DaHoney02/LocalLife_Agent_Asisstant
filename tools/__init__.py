@@ -5,3 +5,4 @@ from .save import save_info_and_clear_history
 from .transportation import route_planning
 from .web_search import web_search
 from .nearby import search_nearby_poi
+from tools.places import search_places

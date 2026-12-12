@@ -1,0 +1,90 @@
+from datetime import datetime
+from decimal import Decimal
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+
+# 生活任务类别
+TaskCategory=Literal[
+    "shopping",
+    "delivery",
+    "medicine",
+    "repair",
+    "laundry",
+    "food",
+    "service",
+    "other"
+]
+# 生活任务状态
+TaskStatus=Literal[
+    "pending",
+    "planned",
+    "in_progress",
+    "completed",
+    "cancelled"
+]
+
+class LifeTask(BaseModel):
+    """单个生活事务"""
+    model_config=ConfigDict(
+        extra="forbid",
+        str_strip_whitespace=True
+    )
+    task_id:str | None=None
+    title:str=Field(
+        description="任务名称"
+    )
+    category:TaskCategory=Field(
+        description="任务类别"
+    )
+    keyword:str=Field(
+        description="搜索附近服务时使用的关键词"
+    )
+    location:str|None=Field(
+        default=None,
+        description="任务相关地点"
+    )
+    estimated_dur:int=Field(
+        default=30,
+        ge=5,le=480,
+        description="预计耗时，单位分钟"
+    )
+    deadline:datetime |None=Field(
+        default=None,
+        description="任务截止时间"
+    )
+
+    priority:int=Field(
+        default=3,ge=1,le=5,description="优先级，1最高，5最低"
+    )
+    estimated_cost:Decimal | None=Field(
+        default=None,ge=0,description="预计费用，未知保持为空"
+    )
+    status:TaskStatus="pending"
+
+class TaskExtractionResult(BaseModel):
+    """从用户自然语言提取出的任务集合"""
+    model_config = ConfigDict(extra="forbid")
+    tasks:list[LifeTask]=Field(
+        description="识别出的生活任务列表"
+    )
+    start_location: str | None = Field(
+        default=None,
+        description="任务执行的起始位置"
+    )
+
+    start_time: datetime | None = Field(
+        default=None,
+        description="任务开始时间"
+    )
+
+    total_budget: Decimal | None = Field(
+        default=None,
+        ge=0,
+        description="总预算"
+    )
+
+    additional_constraints: list[str] = Field(
+        default_factory=list,
+        description="其他约束条件"
+    )

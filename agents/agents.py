@@ -1,42 +1,93 @@
-from states.state import PublicState
+
+from typing import Optional
+
+from langchain_core.messages import HumanMessage, SystemMessage
 from langchain_core.tools import StructuredTool
+
 from models.factory import LLMFactory
-from langchain_core.messages import HumanMessage, ToolMessage
+from states.state import PublicState
 from utils.helper import get_current_local_datetime
 
+
 class Agent:
-    def __init__(self, model_name: str, temperature: float, prompt_template: str, tools: list[StructuredTool]):
-        """在图初始化中创建代理时才初始化LLM,因此，我们不需要在每次调用代理时创建它"""
-        self.llm = LLMFactory.get_llm(model=model_name, temperature=temperature)
-        if tools:
-            self.llm = self.llm.bind_tools(tools)
+    """封装模型初始化、工具绑定和提示词构造。"""
+
+    def __init__(
+        self,
+        model_name: str,
+        temperature: float,
+        prompt_template: str,
+        tools: Optional[list[StructuredTool]] = None,
+    ):
+        self.llm = LLMFactory.get_llm(
+            model=model_name,
+            temperature=temperature,
+        )
+
+        self.tools = tools or []
+
+        if self.tools:
+            self.llm = self.llm.bind_tools(self.tools)
+
         self.prompt_template = prompt_template
 
+    @staticmethod
+    def _get_latest_user_message(state: PublicState) -> str:
+        """从当前会话消息中提取最近一条用户输入。"""
+
+        for message in reversed(state.get("messages", [])):
+            if isinstance(message, HumanMessage):
+                content = message.content
+                return content if isinstance(content, str) else str(content)
+
+        return str(state.get("user_request", ""))
+
+    def _build_messages(self, state: PublicState):
+        """构造模型输入，保留完整对话历史。"""
+
+        messages = list(state.get("messages", []))
+
+        if not messages:
+            raise ValueError("当前会话没有可供模型处理的消息。")
+
+        latest_user_message = self._get_latest_user_message(state)
+
+        system_prompt = self.prompt_template.format(
+            current_time=get_current_local_datetime(),
+            first_user_message=latest_user_message,
+        )
+
+        return [
+            SystemMessage(content=system_prompt),
+            *messages,
+        ]
 
 
-## 异步调用语言模型
 class AsyncAgent(Agent):
+    """异步调用模型，适用于 Gradio 异步流式会话。"""
+
     async def __call__(self, state: PublicState):
-        """first_prompt等于系统提示+第一条用户消息"""
-        first_prompt = HumanMessage(self.prompt_template.format(
-            current_time=get_current_local_datetime(),
-            first_user_message=state['messages'][0].content
-        ))
-        prompt = [first_prompt] + state['messages'][1:]
+        prompt = self._build_messages(state)
+
         response = await self.llm.ainvoke(prompt)
-        return {'messages': [response]}
+
+        return {
+            "messages": [response]
+        }
 
 
-## 同步调用语言模型
 class SyncAgent(Agent):
+    """同步调用模型，便于脚本和测试场景复用。"""
+
     def __call__(self, state: PublicState):
-        first_prompt = HumanMessage(self.prompt_template.format(
-            current_time=get_current_local_datetime(),
-            first_user_message=state['messages'][0].content
-        ))
-        prompt = [first_prompt] + state['messages'][1:]
+        prompt = self._build_messages(state)
+
         response = self.llm.invoke(prompt)
-        return {'messages': [response]}
+
+        return {
+            "messages": [response]
+        }
+
 
 """
 1. Agent类
