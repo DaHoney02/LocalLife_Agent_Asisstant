@@ -36,28 +36,26 @@ class BudgetSummary(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    total_budget: Decimal | None = Field(
-        default=None,
-        ge=0,
-        description="用户设定的总预算",
-    )
+    total_budget: Decimal | None = Field(default=None, ge=0)
+    task_cost: Decimal = Field(default=Decimal("0"), ge=0)
+    transport_cost: Decimal = Field(default=Decimal("0"), ge=0)
+    known_cost: Decimal = Field(default=Decimal("0"), ge=0)
 
-    known_cost: Decimal = Field(
-        default=Decimal("0"),
-        ge=0,
-        description="目前已知的费用总额",
-    )
+    remaining_budget: Decimal | None = None
+    within_budget: bool | None = None
 
-    remaining_budget: Decimal | None = Field(
-        default=None,
-        description="剩余预算，预算未知时保持为空",
-    )
+    unknown_task_cost_count: int = 0
+    unknown_transport_cost_count: int = 0
+    has_unknown_cost: bool = False
 
-    within_budget: bool | None = Field(
-        default=None,
-        description="是否在预算范围内，无法判断时保持为空",
-    )
+class PlanValidation(BaseModel):
+    """最终计划校验结果。"""
 
+    model_config = ConfigDict(extra="forbid")
+
+    is_valid: bool
+    blocking_issues: list[str] = Field(default_factory=list)
+    warnings: list[str] = Field(default_factory=list)
 
 class FinalPlan(BaseModel):
     """
@@ -121,3 +119,13 @@ class FinalPlan(BaseModel):
         default_factory=list,
         description="非阻断性提示",
     )
+
+    budget_summary: BudgetSummary = Field(
+        default_factory=BudgetSummary
+    )
+
+    validation: PlanValidation = Field(
+        default_factory=lambda: PlanValidation(is_valid=False)
+    )
+
+

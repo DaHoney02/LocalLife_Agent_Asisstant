@@ -24,6 +24,62 @@ def _parse_datetime(value: Any) -> datetime | None:
     return result
 
 
+class InformationCheckService:
+    """
+    任务信息完整性检查服务。
+
+    职责：
+    1. 检查是否成功提取生活任务。
+    2. 检查是否提供起点地址。
+    3. 检查是否提供计划开始时间。
+    4. 返回需要用户补充的信息及提示。
+
+    注意：
+    预算不是必填项，任务地点也可以通过起点和关键词进行搜索。
+    """
+
+    def check(
+        self,
+        tasks: list[dict[str, Any]],
+        start_location: str | None,
+        start_time: Any,
+        total_budget: Any = None,
+    ) -> dict[str, Any]:
+
+        missing_fields: list[str] = []
+        blocking_questions: list[str] = []
+        non_blocking_warnings: list[str] = []
+
+        # 1. 检查任务是否为空
+        if not tasks:
+            missing_fields.append("tasks")
+            blocking_questions.append("请告诉我需要办理哪些生活事务。")
+
+        # 2. 检查起点地址
+        if not start_location or not str(start_location).strip():
+            missing_fields.append("start_location")
+            blocking_questions.append("请提供你的出发地点或当前位置附近的地址。")
+
+        # 3. 检查计划开始时间
+        if not start_time:
+            missing_fields.append("start_time")
+            blocking_questions.append("请提供计划开始执行任务的时间。")
+
+        # 4. 预算不是必填项，仅提醒用户
+        if total_budget is None:
+            non_blocking_warnings.append(
+                "尚未提供总预算，暂时无法判断计划是否符合预算限制。"
+            )
+
+        # 5. 统一返回结构，供 check_information_node 使用
+        return {
+            "is_complete": len(missing_fields) == 0,
+            "missing_fields": missing_fields,
+            "blocking_questions": blocking_questions,
+            "non_blocking_warnings": non_blocking_warnings,
+        }
+
+
 class PlanValidationService:
     """最终生活事务计划校验服务。"""
 
@@ -95,15 +151,22 @@ class PlanValidationService:
         # 4. 检查时间冲突
         parsed_schedule.sort(key=lambda item: item[0])
 
-        for index in range(1, len(parsed_schedule)):
-            previous_end = parsed_schedule[index - 1][1]
-            current_start = parsed_schedule[index][0]
-            current_title = parsed_schedule[index][2]
+        # 记录当前所有任务中结束时间最晚的任务。
+        # 这样可以避免较长任务与后续任务发生重叠时漏检。
+        latest_end = None
+        latest_title = None
 
-            if current_start < previous_end:
+        for start, end, title in parsed_schedule:
+
+            if latest_end is not None and start < latest_end:
                 blocking_issues.append(
-                    f"任务「{current_title}」与前一个任务存在时间重叠"
+                    f"任务「{title}」与任务「{latest_title}」"
+                    "存在时间重叠"
                 )
+
+            if latest_end is None or end > latest_end:
+                latest_end = end
+                latest_title = title
 
         # 5. 检查截止时间
         task_by_id = {

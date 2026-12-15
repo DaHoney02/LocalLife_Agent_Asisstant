@@ -82,6 +82,12 @@ class RoutePlanningService:
                 place_candidates,
                 task_index,
             )
+            # 不论路线是否成功，都保留任务本身。
+            execution_order.append({
+                "task_index": task_index,
+                "task": task,
+                "place": place,
+            })
 
             if not place:
                 warnings.append(
@@ -91,11 +97,14 @@ class RoutePlanningService:
                 continue
 
             destination = place["location"]
-            destination_city_code = (
-                place.get("citycode")
-                or current_city_code
-            )
+            destination_city_code = place.get("citycode")
 
+            if not destination_city_code:
+                warnings.append(
+                    f"地点「{place.get('name')}」缺少城市编码，"
+                    "无法可靠计算公共交通路线"
+                )
+                continue
             try:
                 route_result = self.route_func(
                     origin=current_coordinate,
@@ -137,12 +146,6 @@ class RoutePlanningService:
                     ),
                     "selected_option": best_option,
                     "all_options": options,
-                })
-
-                execution_order.append({
-                    "task_index": task_index,
-                    "task": task,
-                    "place": place,
                 })
 
                 # 下一段路线从当前任务地点出发。

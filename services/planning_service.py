@@ -114,6 +114,7 @@ def _get_task_duration(
 def calculate_schedule(
     tasks: list[dict[str, Any]],
     start_time: datetime | str,
+    preserve_order:bool=False
 ) -> dict[str, Any]:
     """
     根据任务耗时生成初步时间安排。
@@ -131,7 +132,7 @@ def calculate_schedule(
     if normalized_start_time is None:
         raise ValueError("开始时间不能为空")
 
-    ordered_tasks = sort_tasks(tasks)
+    ordered_tasks = list(tasks) if preserve_order else sort_tasks(tasks)
 
     current_time = normalized_start_time
 

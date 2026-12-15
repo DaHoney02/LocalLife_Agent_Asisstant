@@ -14,7 +14,7 @@ warnings.filterwarnings("ignore", category=LangChainBetaWarning)
 
 _ = load_dotenv(find_dotenv())
 
-app = init_app(model_name="qwen4-max")
+app = init_app(model_name="deepseek-v4.1-flash-1017")
 
 # 异步生成器核心
 async def process_message(

@@ -74,8 +74,7 @@ class PublicState(TypedDict):
     # 预算汇总
     budget_summary: NotRequired[dict[str, Any]]
 
-    # 校验结果
-    validation_issues: NotRequired[list[str]]
+
 
 
 """

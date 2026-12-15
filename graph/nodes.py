@@ -92,11 +92,18 @@ def create_route_planning_node(
                 start_coordinate=start_point["location"],
                 start_city_code=start_point.get("citycode"),
             )
+            # 先保留前序节点的提示
+            warnings = list(
+                state.get("non_blocking_warnings", [])
+            )
+
+            # 再合并当前路线节点的提示
+            warnings.extend(result["warnings"])
 
             return {
                 "route_segments": result["route_segments"],
                 "execution_order": result["execution_order"],
-                "non_blocking_warnings": result["warnings"],
+                "non_blocking_warnings":  list(dict.fromkeys(warnings)),
                 "total_travel_minutes": result["total_travel_minutes"],
                 "status": (
                     "routes_generated"

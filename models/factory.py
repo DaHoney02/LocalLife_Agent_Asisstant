@@ -1,26 +1,64 @@
+
 import os
+
 from langchain_openai import ChatOpenAI
 
+from dotenv import load_dotenv, find_dotenv
+
+# 加载项目根目录环境变量
+load_dotenv(find_dotenv())
+
 class LLMFactory:
+    """
+    大语言模型工厂。
+
+    统一管理不同模型的初始化配置，
+    让 Agent 和 Graph 不需要关心底层模型服务商。
+    """
+
     @staticmethod
-    def get_llm(model=None, temperature=None):
-        if model is None or temperature is None:
-            raise ValueError("Both 'model' and 'temperature' must be specified.")
+    def get_llm(model: str | None = None, temperature: float | None = None):
+        """
+        根据模型名称创建对应的 LLM 实例。
 
-        if model.startswith('gpt'):
-            return ChatOpenAI(model=model, temperature = temperature, streaming=True)
+        Args:
+            model: 模型名称，例如 qwen、deepseek。
+            temperature: 模型生成温度。
+        """
 
-        elif model.startswith('qwen'):
-            return  ChatOpenAI(
-                api_key=os.getenv("DASHSCOPE_API_KEY"),
-                base_url=os.getenv("DASHSCOPE_BASE_URL"),
+        if not model or temperature is None:
+            raise ValueError("必须指定 model 和 temperature")
+
+        # GPT 模型：使用 OpenAI 官方接口
+        if model.startswith("gpt"):
+            return ChatOpenAI(
                 model=model,
                 temperature=temperature,
-                streaming=True
+                streaming=True,
             )
 
+        # Qwen / DeepSeek：使用阿里云百炼 OpenAI 兼容接口
+        elif model.startswith(("qwen", "deepseek")):
 
-        raise ValueError(f"Model {model} is not supported.")
+            api_key = os.getenv("DASHSCOPE_API_KEY")
+            base_url = os.getenv("DASHSCOPE_BASE_URL")
+
+            if not api_key:
+                raise ValueError("未配置 DASHSCOPE_API_KEY")
+
+            if not base_url:
+                raise ValueError("未配置 DASHSCOPE_BASE_URL")
+
+            return ChatOpenAI(
+                api_key=api_key,
+                base_url=base_url,
+                model=model,
+                temperature=temperature,
+                streaming=True,
+            )
+
+        raise ValueError(f"暂不支持该模型：{model}")
+
 
 """
 1. LLMFactory类
