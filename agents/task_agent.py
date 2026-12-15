@@ -133,7 +133,14 @@ def extract_tasks_node(
         }
 
     try:
-        result = agent.extract(user_request)
+        conversation_context = get_conversation_context(
+            state.get("messages", [])
+        )
+
+        result = agent.extract(
+            user_request=user_request,
+            conversation_context=conversation_context,
+        )
 
         return {
             "user_request": user_request,
@@ -200,3 +207,31 @@ def check_information_node(
         "awaiting_user_input": False,
         "status": "information_checked",
     }
+
+
+def get_conversation_context(
+    messages: list,
+) -> str:
+    """提取最近的对话上下文"""
+
+    history = []
+
+    for message in messages[-8:]:
+
+        if isinstance(message, HumanMessage):
+            role = "用户"
+
+        elif isinstance(message, AIMessage):
+            role = "助手"
+
+        else:
+            continue
+
+        content = message.content
+
+        if isinstance(content, str):
+            history.append(
+                f"{role}：{content}"
+            )
+
+    return "\n".join(history)

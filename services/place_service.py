@@ -8,35 +8,40 @@ class PlaceSearchService:
 
     def __init__(
         self,
-        search_func:Callable,
-        max_distance:int=5000,
-        max_results:int=5
+        search_func: Callable,
+        max_distance: int = 5000,
+        max_results: int = 5,
     ):
-        self.search_func=search_func
-        self.max_distance=max_distance
-        self.max_results=max_results
+        self.search_func = search_func
+        self.max_distance = max_distance
+        self.max_results = max_results
 
     @staticmethod
     def normalize(
-            poi:dict[str,Any],
-            keyword:str,
-            task_index:int,
-    )->PlaceCandidate|None:
-        """将高德POI数据转换为统一数据结构"""
-        place_id=poi.get("id")
-        name=poi.get("name")
+        poi: dict[str, Any],
+        keyword: str,
+        task_index: int,
+    ) -> PlaceCandidate | None:
+        """将高德 POI 数据转换为统一结构"""
+
+        place_id = poi.get("id")
+        name = poi.get("name")
 
         if not place_id or not name:
             return None
 
-        distance=poi.get("distance")
+        distance = poi.get("distance")
 
         try:
-            distance=int(distance) if distance not in (None,"") else None
-        except (ValueError,TypeError):
-            distance=None
+            distance = (
+                int(distance)
+                if distance not in (None, "")
+                else None
+            )
+        except (ValueError, TypeError):
+            distance = None
 
-        return  PlaceCandidate(
+        return PlaceCandidate(
             place_id=str(place_id),
             name=str(name),
             address=poi.get("address"),
@@ -49,69 +54,84 @@ class PlaceSearchService:
         )
 
     def filter_places(
-            self,
-            places:list[PlaceCandidate],
-    )->list[PlaceCandidate]:
-        """过滤超出距离范围的地点，并按距离排序"""
-        filtered=[]
+        self,
+        places: list[PlaceCandidate],
+    ) -> list[PlaceCandidate]:
+        """过滤并排序地点"""
+
+        filtered = []
 
         for place in places:
-            #有距离数据才执行过滤
+
             if (
                 place.distance is not None
                 and place.distance > self.max_distance
             ):
                 continue
+
             filtered.append(place)
 
-        #有距离信息优先展示
         filtered.sort(
-            key=lambda  item:(
+            key=lambda item: (
                 item.distance is None,
-                item.distance if item.distance is not None else float("inf")
+                item.distance or float("inf"),
             )
         )
+
         return filtered[:self.max_results]
 
     @staticmethod
     def deduplicate(
-            places:list[PlaceCandidate]
-    )->list[PlaceCandidate]:
-        """根据POI ID去重"""
-        unique_places={}
-        for place in places:
-            if place.place_id not in unique_places:
-                unique_places[place.place_id] = place
+        places: list[PlaceCandidate],
+    ) -> list[PlaceCandidate]:
+        """
+        按照 POI ID 和任务索引去重。
 
-        return list(unique_places.values())
+        同一个 POI 可以关联多个不同任务。
+        """
+
+        unique = {}
+
+        for place in places:
+
+            key = (
+                place.place_id,
+                place.task_index,
+            )
+
+            if key not in unique:
+                unique[key] = place
+
+        return list(unique.values())
 
     def search_for_tasks(
-            self,
-            tasks: list[dict[str, Any]],
-            start_location: str | None = None,
+        self,
+        tasks: list[dict[str, Any]],
+        start_location: str | None = None,
     ) -> list[dict[str, Any]]:
-        """
-        根据任务列表搜索对应生活服务地点。
-        """
 
         all_candidates = []
 
         for index, task in enumerate(tasks):
 
             keyword = task.get("keyword")
-            location = task.get("location") or start_location
+
+            location = (
+                task.get("location")
+                or start_location
+            )
 
             if not keyword:
                 continue
 
-            # 通过注入的 search_func 调用地图搜索工具。
-            # 统一约定：search_func(keyword, location)
-            raw_result = self.search_func(keyword, location)
+            raw_result = self.search_func(
+                keyword,
+                location,
+            )
 
             if not raw_result:
                 continue
 
-            # 兼容高德 API 原始响应结构
             if isinstance(raw_result, dict):
                 pois = raw_result.get("pois", [])
             else:
@@ -120,7 +140,8 @@ class PlaceSearchService:
             candidates = []
 
             for poi in pois:
-                place = self.normalize_poi(
+
+                place = self.normalize(
                     poi=poi,
                     keyword=keyword,
                     task_index=index,
@@ -130,10 +151,12 @@ class PlaceSearchService:
                     candidates.append(place)
 
             candidates = self.filter_places(candidates)
+
             all_candidates.extend(candidates)
 
-        # 跨任务去重
-        all_candidates = self.deduplicate(all_candidates)
+        all_candidates = self.deduplicate(
+            all_candidates
+        )
 
         return [
             place.model_dump(mode="json")

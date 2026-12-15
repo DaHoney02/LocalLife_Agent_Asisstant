@@ -7,7 +7,7 @@ from agents.task_agent import (
     extract_tasks_node,
     check_information_node,
 )
-
+from graph.response import create_response_node
 from graph.nodes import create_search_places_node
 from services.place_adapter import amap_search_adapter
 
@@ -48,6 +48,7 @@ def create_graph(model_name: str, is_async: bool = True):
         model=model_name,
         temperature=0,
     )
+    response_node = create_response_node(llm)
 
     # 2. 初始化任务提取 Agent
     task_agent = TaskExtractionAgent(llm=llm)
@@ -76,6 +77,10 @@ def create_graph(model_name: str, is_async: bool = True):
         "search_places",
         search_places_node,
     )
+    graph.add_node(
+        "generate_response",
+        response_node,
+    )
 
     # 5. 设置工作流连接
 
@@ -100,6 +105,11 @@ def create_graph(model_name: str, is_async: bool = True):
 
     graph.add_edge(
         "search_places",
+        "generate_response",
+    )
+
+    graph.add_edge(
+        "generate_response",
         END,
     )
 

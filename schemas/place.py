@@ -20,7 +20,7 @@ class PlaceCandidate(BaseModel):
 
     distance: int | None = Field(
         default=None,
-        description="距离用户起点的距离，单位米",
+        description="地图接口返回的距离，单位米；未知时为空"
     )
 
     category: str | None = Field(
