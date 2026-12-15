@@ -2,7 +2,7 @@ from datetime import datetime
 from typing import Any
 
 from langchain_core.language_models import BaseChatModel
-from langchain_core.messages import SystemMessage, HumanMessage
+from langchain_core.messages import SystemMessage, HumanMessage, AIMessage
 
 from schemas.task import TaskExtractionResult
 from services.validation_service import InformationCheckService
@@ -21,19 +21,20 @@ class TaskExtractionAgent:
 
     def __init__(self,llm:BaseChatModel):
         self.llm=llm
-        #使用模型的结构化输出能力
+        #使用模型的with_structured_output结构化输出能力
         self.structured_llm=llm.with_structured_output(
             TaskExtractionResult,
             method="function_calling"
         )
     def _build_system_prompt(self)->str:
         """构造任务提取提示词"""
+        # 注入带时区的时间，方便辨认“今天、昨天、周三等等输入”
         current_time=datetime.now().astimezone().isoformat()
         return  f"""
 你是一名专业而有趣的独居生活事务任务提取助手。
 
 你的唯一职责是：
-将用户的自然 语言需求转换为结构化的生活事务数据
+将用户的自然语言需求转换为结构化的生活事务数据
 当前时间：{current_time}
 
 一、支持的任务类别
@@ -55,7 +56,7 @@ class TaskExtractionAgent:
 6.priority范围1-5，数字越小优先级越高
 7.deadline只有在用户明确提供截止时间才填写
 8.estimated_cost只有用户明确提供费用时才填写
-9.用户没有提供的信息必须保留诶null
+9.用户没有提供的信息必须保留null
 10.不得虚构用户的位置、预算、时间和费用
 11.total_budget表示用户对整组任务设置的总预算
 12.additional_constraints保存用户提出的其他要求
@@ -79,6 +80,16 @@ class TaskExtractionAgent:
 
 严格按照提供的数据结构返回结果。
 只提取信息，不负责搜索地点、计算路线或生成最终计划。
+
+六、多轮对话规则
+
+1. 当前用户输入是本轮最重要的信息。
+2. 历史对话只用于补充理解，不能将旧需求当作本轮新需求。
+3. 如果用户是在补充此前任务的信息，需要结合历史信息理解。
+4. 如果用户明确修改之前的要求，以最新要求为准。
+5. 不要因为用户本轮只提供了一个地点或时间，
+   就丢弃历史对话中的其他有效任务。
+6. 对无法确定的信息继续保留为空，不得自行推断。
 """
 
     def extract(self,user_request:str,conversation_context:str |None=None)->TaskExtractionResult:
@@ -100,7 +111,7 @@ class TaskExtractionAgent:
             result=TaskExtractionResult.model_validate(result)
 
         if not result.tasks:
-            raise ValueError("未能从用户需求中十倍出有效生活任务")
+            raise ValueError("未能从用户需求中提取出有效生活任务")
 
         return result
 
@@ -115,18 +126,25 @@ def extract_tasks_node(
     调用 TaskExtractionAgent，
     将结构化任务写回 State。
     """
+    messages=state.get("messages",[])
 
-    user_request = state.get("user_request", "")
+    # 始终从当前最新消息列表中获取最新用户输入   next（生成器，None）
+    current_message = next(
+        (
+            message
+            for message in reversed(messages)
+            if isinstance(message, HumanMessage)
+        ),
+        None,
+    )
+    if current_message is None:
+        return {
+            "errors":["没有获取到有效的用户需求"],
+            "status":"failed"
+        }
+    user_request=current_message.content
 
-    if not user_request:
-        messages = state.get("messages", [])
-
-        for message in reversed(messages):
-            if isinstance(message, HumanMessage):
-                user_request = message.content
-                break
-
-    if not user_request:
+    if not isinstance(user_request,str) or not user_request.strip():
         return {
             "errors": ["没有获取到有效的用户需求"],
             "status": "failed"
@@ -134,7 +152,8 @@ def extract_tasks_node(
 
     try:
         conversation_context = get_conversation_context(
-            state.get("messages", [])
+            messages,
+            exclude_latest_user=True
         )
 
         result = agent.extract(
@@ -145,12 +164,12 @@ def extract_tasks_node(
         return {
             "user_request": user_request,
             "tasks": [
-                task.model_dump(mode="json")
+                task.model_dump(mode="json")  #pydantic模型转换成JSON可序列化的dict,
                 for task in result.tasks
             ],
             "start_location": result.start_location,
             "start_time": (
-                result.start_time.isoformat()
+                result.start_time.isoformat()   #isoformat()时间转字符串，为了序列化一致性
                 if result.start_time
                 else None
             ),
@@ -166,9 +185,7 @@ def extract_tasks_node(
 
     except Exception as exc:
         return {
-            "errors": [
-                f"任务提取失败：{str(exc)}"
-            ],
+            "errors": [f"任务提取失败：{str(exc)}"],
             "status": "failed"
         }
 
@@ -177,9 +194,13 @@ def check_information_node(
     state: dict[str, Any],
 ) -> dict[str, Any]:
     """
-    LangGraph 信息完整性检查节点。
+    LangGraph 信息完整性检查节点。  【规则问题：LLM做理解，代码做约束】
     """
-
+    if state.get("status")=="failed":
+        return {
+            "status":"failed",
+            "awaiting_user_input":False
+        }
     service = InformationCheckService()
 
     result = service.check(
@@ -211,14 +232,24 @@ def check_information_node(
 
 def get_conversation_context(
     messages: list,
+    exclude_latest_user:bool=True
 ) -> str:
-    """提取最近的对话上下文"""
+    """提取最近的对话上下文,不重复包含当前用户输入"""
 
     history = []
+    selected_messages=messages[-8:]
+    if exclude_latest_user:
 
-    for message in messages[-8:]:
+        for index in range(len(selected_messages) - 1,-1,-1):
 
-        if isinstance(message, HumanMessage):
+            if isinstance(selected_messages[index], HumanMessage):
+                selected_messages=(
+                    selected_messages[:index]+selected_messages[index + 1:]
+                )
+                break
+
+    for message in selected_messages:
+        if isinstance(message,HumanMessage):
             role = "用户"
 
         elif isinstance(message, AIMessage):

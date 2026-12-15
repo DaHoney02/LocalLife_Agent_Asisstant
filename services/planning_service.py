@@ -1,111 +1,194 @@
+
 from datetime import datetime, timedelta
 from typing import Any
 
 
-def normalize_datetime(value: Any) -> datetime | None:
-    """统一处理字符串和 datetime 时间"""
+DEFAULT_TASK_DURATION = 30
 
+def normalize_datetime(value: Any) -> datetime | None:
+    """
+    统一处理 datetime 和 ISO 格式时间字符串。
+
+    无时区时间按运行环境的本地时区解释。
+    有时区时间保留原有时区信息。
+    """
     if value is None:
         return None
 
     if isinstance(value, str):
-        value = datetime.fromisoformat(value)
+        try:
+            value = datetime.fromisoformat(value)
+        except ValueError as exc:
+            raise ValueError(f"无效的时间格式：{value}") from exc
 
     if not isinstance(value, datetime):
         raise TypeError("时间必须是 datetime 或 ISO 格式字符串")
 
-    # 将无时区时间统一解释为本地时间
     if value.tzinfo is None:
         value = value.astimezone()
 
     return value
 
 
+def _get_priority(task: dict[str, Any]) -> int:
+    """读取任务优先级，数值越小优先级越高。"""
+    try:
+        priority = int(task.get("priority", 3))
+    except (TypeError, ValueError):
+        return 3
+
+    return priority if 1 <= priority <= 5 else 3
+
+
+def _get_deadline(task: dict[str, Any]) -> datetime | None:
+    """读取并标准化任务截止时间。"""
+    return normalize_datetime(task.get("deadline"))
+
+
 def sort_tasks(
-    tasks: list[dict[str, Any]]
+    tasks: list[dict[str, Any]],
 ) -> list[dict[str, Any]]:
-    """根据优先级和截止时间排序"""
+    """
+    根据优先级、截止时间稳定排序。
 
-    def sort_key(task):
+    排序规则：
+    1. priority 越小，优先级越高。
+    2. 优先级相同时，有截止时间的任务优先。
+    3. 截止时间越早，越优先。
+    4. 条件相同时保留原始顺序。
 
-        deadline = normalize_datetime(
-            task.get("deadline")
-        )
+    注意：
+    当前不擅自推断任务依赖关系。
+    """
+    indexed_tasks = list(enumerate(tasks))
+
+    def sort_key(item):
+        original_index, task = item
+        deadline = _get_deadline(task)
 
         return (
-            task.get("priority", 3),
+            _get_priority(task),
             deadline is None,
             deadline.timestamp() if deadline else float("inf"),
+            original_index,
         )
 
-    return sorted(tasks, key=sort_key)
+    return [
+        task
+        for _, task in sorted(indexed_tasks, key=sort_key)
+    ]
+
+
+def _get_task_duration(
+    task: dict[str, Any],
+) -> tuple[int, bool]:
+    """
+    获取任务预计耗时。
+
+    返回：
+        duration: 耗时分钟
+        is_estimated: 是否使用默认估算值
+    """
+    raw_duration = task.get("estimated_dur")
+
+    if raw_duration is None:
+        return DEFAULT_TASK_DURATION, True
+
+    try:
+        duration = int(raw_duration)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(
+            f"任务「{task.get('title', '未命名任务')}」"
+            "的预计耗时必须是整数"
+        ) from exc
+
+    if duration <= 0:
+        raise ValueError(
+            f"任务「{task.get('title', '未命名任务')}」"
+            "的预计耗时必须大于 0"
+        )
+
+    return duration, False
 
 
 def calculate_schedule(
     tasks: list[dict[str, Any]],
     start_time: datetime | str,
 ) -> dict[str, Any]:
-    """根据任务耗时生成初步时间安排"""
+    """
+    根据任务耗时生成初步时间安排。
 
-    start_time = normalize_datetime(start_time)
+    当前版本：
+    - 计算任务开始时间和结束时间。
+    - 检查任务是否超过截止时间。
+    - 标记使用默认耗时的任务。
+    - 汇总任务总耗时。
 
-    if start_time is None:
+    暂不计算交通时间，等待后续路线服务接入。
+    """
+    normalized_start_time = normalize_datetime(start_time)
+
+    if normalized_start_time is None:
         raise ValueError("开始时间不能为空")
 
     ordered_tasks = sort_tasks(tasks)
 
-    current_time = start_time
+    current_time = normalized_start_time
 
-    schedule = []
-    validation_issues = []
+    schedule: list[dict[str, Any]] = []
+    validation_issues: list[str] = []
+    warnings: list[str] = []
 
-    for task in ordered_tasks:
+    estimated_duration_count = 0
 
-        duration = int(
-            task.get("estimated_dur") or 30
-        )
+    for index, task in enumerate(ordered_tasks):
+        title = task.get("title", f"任务{index + 1}")
 
-        if duration <= 0:
-            raise ValueError(
-                f"任务「{task.get('title')}」耗时必须大于 0"
+        duration, is_estimated = _get_task_duration(task)
+
+        if is_estimated:
+            estimated_duration_count += 1
+            warnings.append(
+                f"任务「{title}」未提供预计耗时，"
+                f"暂按 {DEFAULT_TASK_DURATION} 分钟估算"
             )
 
-        end_time = current_time + timedelta(
-            minutes=duration
-        )
+        end_time = current_time + timedelta(minutes=duration)
 
-        deadline = normalize_datetime(
-            task.get("deadline")
-        )
+        deadline = _get_deadline(task)
 
         if deadline and end_time > deadline:
-
             validation_issues.append(
-                f"任务「{task['title']}」预计完成时间"
-                f"{end_time.isoformat()}，超过截止时间"
-                f"{deadline.isoformat()}"
+                f"任务「{title}」预计完成时间 "
+                f"{end_time.isoformat()}，"
+                f"超过截止时间 {deadline.isoformat()}"
             )
 
         schedule.append({
             "task_id": task.get("task_id"),
-            "title": task["title"],
-            "category": task["category"],
+            "title": title,
+            "category": task.get("category", "other"),
             "start_time": current_time.isoformat(),
             "end_time": end_time.isoformat(),
             "duration": duration,
-            "status": "planned",
+            "duration_is_estimated": is_estimated,
+            "status": task.get("status", "planned"),
         })
 
         current_time = end_time
 
     total_duration = (
-        current_time - start_time
+        current_time - normalized_start_time
     ).total_seconds() / 60
 
     return {
         "schedule": schedule,
         "total_duration": total_duration,
+        "task_duration_total": total_duration,
+        "travel_duration_total": 0,
+        "estimated_duration_count": estimated_duration_count,
         "validation_issues": validation_issues,
+        "warnings": warnings,
     }
 
 
@@ -113,5 +196,5 @@ def calculate_schedule(
 def calculate_sche(
     tasks: list[dict[str, Any]],
     start_time: datetime | str,
-):
+) -> dict[str, Any]:
     return calculate_schedule(tasks, start_time)

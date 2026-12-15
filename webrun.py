@@ -1,46 +1,98 @@
+
 import gradio as gr
+import warnings
+
+from dotenv import load_dotenv, find_dotenv
+from langchain_core.messages import HumanMessage
+from langchain_core._api.beta_decorator import LangChainBetaWarning
+
 from graph.graph import init_app
 from utils.helper import save_chat_history, get_thread_id
-from langchain_core.messages import HumanMessage
-import warnings
-from langchain_core._api.beta_decorator import LangChainBetaWarning
-from dotenv import load_dotenv, find_dotenv
-warnings.filterwarnings("ignore", category=LangChainBetaWarning)
 
+
+warnings.filterwarnings("ignore", category=LangChainBetaWarning)
 
 _ = load_dotenv(find_dotenv())
 
-app = init_app(model_name="qwen3.7-flash")
-thread_id = get_thread_id()
-print('thread_id:',thread_id)
-config = {"configurable": {"thread_id": thread_id}}
+app = init_app(model_name="qwen4-max")
 
-async def process_message(user_message, chatbot_history, debug_history):
-    chatbot_history.append((user_message, None))  # User message without label
+# 异步生成器核心
+async def process_message(
+    user_message,
+    chatbot_history,
+    debug_history,
+    current_session_id,
+):
+    """
+    处理用户消息。
+
+    每个 Gradio 会话使用独立的 LangGraph thread_id，
+    避免不同用户共享同一份 Graph State。
+    """
+
+    # 1. 确保当前 Gradio 会话拥有独立 ID
+    if not current_session_id:
+        current_session_id = get_thread_id()
+
+    # 2. 根据当前会话 ID 创建 LangGraph config
+    config = {
+        "configurable": {
+            "thread_id": current_session_id
+        }
+    }
+
+    print("current_session_id:", current_session_id)
+
+    chatbot_history = chatbot_history or []
+    debug_history = debug_history or ""
+
+    chatbot_history.append((user_message, None))
+
     formatted_user_message = HumanMessage(content=user_message)
-    print('formatted_user_message:',formatted_user_message)
 
-    async for event in app.astream_events({"messages": formatted_user_message}, config=config, version="v1"):
+    print("formatted_user_message:", formatted_user_message)
+
+    # 3. 执行 LangGraph 流式调用
+    async for event in app.astream_events(
+        {"messages": formatted_user_message},
+        config=config,
+        version="v1",
+    ):
         kind = event["event"]
+
         if kind == "on_chat_model_stream":
             content = event["data"]["chunk"].content
+
             if content:
-                # Update the last message for the AI incrementally
                 if chatbot_history and chatbot_history[-1][1] is not None:
-                    chatbot_history[-1] = (chatbot_history[-1][0], chatbot_history[-1][1] + content)
-                    print('chatbot_history1：',chatbot_history)
+                    chatbot_history[-1] = (
+                        chatbot_history[-1][0],
+                        chatbot_history[-1][1] + content,
+                    )
                 else:
-                    chatbot_history[-1] = (chatbot_history[-1][0], content)  # Add the first chunk
-                yield chatbot_history, debug_history  # Ensure streaming updates
+                    chatbot_history[-1] = (
+                        chatbot_history[-1][0],
+                        content,
+                    )
+
+                yield chatbot_history, debug_history, current_session_id
+
         elif kind == "on_tool_start":
-            debug_history += f"Starting tool: {event['name']} with inputs: {event['data'].get('input')}\n"
-            print('debug_history2:',debug_history)
-            yield chatbot_history, debug_history  # Stream tool start info
+            debug_history += (
+                f"Starting tool: {event['name']} "
+                f"with inputs: {event['data'].get('input')}\n"
+            )
+
+            yield chatbot_history, debug_history, current_session_id
 
         elif kind == "on_tool_end":
-            debug_history += f"Done tool: {event['name']}\nTool output: {event['data'].get('output')}\n--\n"
-            print('debug_history3:',debug_history)
-            yield chatbot_history, debug_history  # Stream tool end info
+            debug_history += (
+                f"Done tool: {event['name']}\n"
+                f"Tool output: {event['data'].get('output')}\n"
+                "--\n"
+            )
+
+            yield chatbot_history, debug_history, current_session_id
 
 
 def clear_input():
@@ -48,26 +100,47 @@ def clear_input():
 
 
 def start_gradio():
+
     with gr.Blocks() as demo:
-        gr.Markdown("# 基于Langgraph的旅游规划助手")
+
+        gr.Markdown("# 基于 LangGraph 的本地生活规划助手")
+
+        # 4. 创建 Gradio 会话状态
+        session_id = gr.State(value=None)
+
+        # 5. 页面加载时，为当前 Gradio 会话生成独立 ID
+        def init_session():
+            new_session_id = get_thread_id()
+            print("初始化 Gradio Session:", new_session_id)
+            return new_session_id
+
+        demo.load(
+            fn=init_session,
+            inputs=None,
+            outputs=session_id,
+        )
 
         with gr.Row(equal_height=True) as chat_interface:
+
             chat_interface.elem_classes = ["full-height"]
-            # Left column for debug info
+
+            # 左侧 Debug 信息
             with gr.Column(scale=1):
+
                 debug_info = gr.Textbox(
                     label="Debug Info",
                     lines=30,
                     interactive=False,
-                    elem_id="debug-info"
+                    elem_id="debug-info",
                 )
 
-            # Right column for chat interface
+            # 右侧聊天区域
             with gr.Column(scale=3):
+
                 chatbot = gr.Chatbot(
                     label="User-AI Chat",
                     show_label=False,
-                    elem_id="chatbot"
+                    elem_id="chatbot",
                 )
 
                 user_input = gr.Textbox(
@@ -76,30 +149,48 @@ def start_gradio():
                     lines=3,
                     max_lines=5,
                     show_label=False,
-                    elem_id="user-input"
+                    elem_id="user-input",
                 )
 
-                submit_click = gr.Button("Send")  # Submit function for message input
+                submit_click = gr.Button("Send")
 
+        # 6. 统一定义事件绑定
         def submit_action():
-            return process_message, [user_input, chatbot, debug_info], [chatbot, debug_info]
+            return (
+                process_message,
+                [
+                    user_input,
+                    chatbot,
+                    debug_info,
+                    session_id,
+                ],
+                [
+                    chatbot,
+                    debug_info,
+                    session_id,
+                ],
+            )
 
-        submit_click.click(*submit_action()).then(
-            clear_input, None, user_input
+        # 点击发送按钮
+        submit_click.click(
+            *submit_action()
+        ).then(
+            clear_input,
+            inputs=None,
+            outputs=user_input,
         )
 
-        user_input.submit(*submit_action()).then(
-            clear_input, None, user_input
+        # 回车发送
+        user_input.submit(
+            *submit_action()
+        ).then(
+            clear_input,
+            inputs=None,
+            outputs=user_input,
         )
 
     demo.launch()
 
-# 程序主入口
+
 if __name__ == "__main__":
     start_gradio()
-
-
-"""
-groovy
-
-"""

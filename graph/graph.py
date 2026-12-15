@@ -7,16 +7,17 @@ from agents.task_agent import (
     extract_tasks_node,
     check_information_node,
 )
+from services.location_adapter import amap_geocode_adapter
+from services.route_adapter import amap_route_adapter
 from graph.response import create_response_node
-from graph.nodes import create_search_places_node
+from graph.nodes import create_search_places_node,create_route_planning_node
 from services.place_adapter import amap_search_adapter
-
+from graph.plan_nodes import create_finalize_plan_node
 
 def route_after_information_check(state: PublicState) -> str:
     """
     根据任务信息完整性决定下一步执行方向。
     """
-
     # 存在错误时结束当前流程
     if state.get("status") == "failed":
         return END
@@ -58,12 +59,22 @@ def create_graph(model_name: str, is_async: bool = True):
         search_func=amap_search_adapter
     )
 
+    route_planning_node = create_route_planning_node(
+        geocode_func=amap_geocode_adapter,
+        route_func=amap_route_adapter,
+    )
+    finalize_plan_node = create_finalize_plan_node()
+
     # 4. 注册 Graph 节点
 
     # 任务提取
     graph.add_node(
         "extract_tasks",
         lambda state: extract_tasks_node(state, task_agent),
+    )
+    graph.add_node(
+        "finalize_plan",
+        finalize_plan_node,
     )
 
     # 信息完整性检查
@@ -89,22 +100,32 @@ def create_graph(model_name: str, is_async: bool = True):
         "extract_tasks",
     )
 
-    graph.add_edge(
-        "extract_tasks",
-        "check_information",
+    graph.add_node(
+        "plan_routes",
+        route_planning_node,
     )
 
     graph.add_conditional_edges(
-        "check_information",
-        route_after_information_check,
+        "extract_tasks",
+        route_after_extraction,
         {
-            "search_places": "search_places",
+            "check_information": "check_information",
             END: END,
         },
     )
 
     graph.add_edge(
         "search_places",
+        "plan_routes",
+    )
+
+    graph.add_edge(
+        "plan_routes",
+        "finalize_plan",
+    )
+
+    graph.add_edge(
+        "finalize_plan",
         "generate_response",
     )
 
@@ -135,3 +156,11 @@ def init_app(model_name: str, is_async: bool = True):
     )
 
     return app
+
+def route_after_extraction(state: PublicState) -> str:
+    """根据任务提取结果决定是否继续。"""
+
+    if state.get("status") == "failed":
+        return END
+
+    return "check_information"

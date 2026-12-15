@@ -65,9 +65,17 @@ class PublicState(TypedDict):
     # 是否等待用户补充信息
     awaiting_user_input: NotRequired[bool]
 
+    # 总交通耗时
+    total_travel_minutes: NotRequired[float]
 
+    # 时间安排
+    schedule: NotRequired[list[dict[str, Any]]]
 
+    # 预算汇总
+    budget_summary: NotRequired[dict[str, Any]]
 
+    # 校验结果
+    validation_issues: NotRequired[list[str]]
 
 
 """

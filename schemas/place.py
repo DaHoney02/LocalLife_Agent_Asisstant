@@ -1,4 +1,4 @@
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ConfigDict
 
 
 class PlaceCandidate(BaseModel):
@@ -8,11 +8,13 @@ class PlaceCandidate(BaseModel):
     不直接依赖高德地图原始返回结构，
     方便后续更换地图服务商。
     """
+    model_config = ConfigDict(extra="forbid")
 
     place_id: str = Field(description="地点唯一标识")
     name: str = Field(description="地点名称")
     address: str | None = Field(default=None, description="详细地址")
 
+    # 高德经纬度
     location: str | None = Field(
         default=None,
         description="经纬度，格式为 longitude,latitude",
@@ -41,4 +43,13 @@ class PlaceCandidate(BaseModel):
     task_index: int | None = Field(
         default=None,
         description="关联的任务索引",
+    )
+
+    citycode:str | None =Field(
+        default=None,
+        description="城市编码"
+    )
+    adcode:str | None=Field(
+        default=None,
+        description="行政区编码"
     )

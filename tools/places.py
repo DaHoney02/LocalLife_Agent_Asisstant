@@ -8,7 +8,7 @@ from langchain_core.tools import tool
 
 @tool
 def search_places(
-    keyword: Annotated[str, "需要搜索的生活服务关键词，例如超市、药店、快递驿站"],
+    keyword: Annotated[str, "生活服务关键词，例如超市、药店、快递驿站"],
     city: Annotated[str, "搜索所在城市或区域，例如深圳、深圳南山区"] = "",
     page: Annotated[int, "当前页码"] = 1,
     page_size: Annotated[int, "每页返回结果数量，最大为25"] = 10,
@@ -36,8 +36,8 @@ def search_places(
 
     params = {
         "key": amap_key,
-        "keywords": keyword,
-        "city": city,
+        "keywords": keyword.strip(),
+        "city": city.strip(),
         "citylimit": "false",
         "offset": min(max(page_size, 1), 25),
         "page": max(page, 1),
@@ -61,10 +61,10 @@ def search_places(
             f"高德地图 POI 搜索失败：{result.get('info', '未知错误')}"
         )
 
-    places = []
+    pois = []
 
     for item in result.get("pois", []):
-        places.append({
+        pois.append({
             "id": item.get("id"),
             "name": item.get("name"),
             "address": item.get("address"),
@@ -72,12 +72,14 @@ def search_places(
             "distance": item.get("distance"),
             "type": item.get("type"),
             "tel": item.get("tel"),
+            "citycode":item.get("citycode"),
+            "adcode":item.get("adcode")
         })
 
     return {
         "status": "success",
-        "count": len(places),
-        "pois": places,
+        "count": len(pois),
+        "pois": pois,
     }
 
 

@@ -15,4 +15,10 @@ def amap_search_adapter(
         "city": location or "",
     })
 
+    if not isinstance(result,dict):
+        raise TypeError("POI搜索结果格式异常")
+
+    if result.get("status")!= "success":
+        raise RuntimeError("POI搜索未成功")
+
     return result

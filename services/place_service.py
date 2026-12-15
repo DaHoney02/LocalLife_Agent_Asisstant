@@ -1,10 +1,10 @@
-from typing import Callable, Any
+from typing import Any, Callable
 
 from schemas.place import PlaceCandidate
 
 
 class PlaceSearchService:
-    """生活服务地点搜索与结果处理服务"""
+    """生活服务地点搜索与候选地点处理服务。"""
 
     def __init__(
         self,
@@ -22,7 +22,6 @@ class PlaceSearchService:
         keyword: str,
         task_index: int,
     ) -> PlaceCandidate | None:
-        """将高德 POI 数据转换为统一结构"""
 
         place_id = poi.get("id")
         name = poi.get("name")
@@ -41,6 +40,9 @@ class PlaceSearchService:
         except (ValueError, TypeError):
             distance = None
 
+        if distance is not None and distance < 0:
+            distance = None
+
         return PlaceCandidate(
             place_id=str(place_id),
             name=str(name),
@@ -51,30 +53,28 @@ class PlaceSearchService:
             tel=poi.get("tel"),
             matched_keyword=keyword,
             task_index=task_index,
+            citycode=poi.get("citycode"),
+            adcode=poi.get("adcode"),
         )
 
     def filter_places(
         self,
         places: list[PlaceCandidate],
     ) -> list[PlaceCandidate]:
-        """过滤并排序地点"""
 
-        filtered = []
-
-        for place in places:
-
+        filtered = [
+            place
+            for place in places
             if (
-                place.distance is not None
-                and place.distance > self.max_distance
-            ):
-                continue
-
-            filtered.append(place)
+                place.distance is None
+                or place.distance <= self.max_distance
+            )
+        ]
 
         filtered.sort(
-            key=lambda item: (
-                item.distance is None,
-                item.distance or float("inf"),
+            key=lambda place: (
+                place.distance is None,
+                place.distance if place.distance is not None else float("inf"),
             )
         )
 
@@ -84,20 +84,11 @@ class PlaceSearchService:
     def deduplicate(
         places: list[PlaceCandidate],
     ) -> list[PlaceCandidate]:
-        """
-        按照 POI ID 和任务索引去重。
-
-        同一个 POI 可以关联多个不同任务。
-        """
 
         unique = {}
 
         for place in places:
-
-            key = (
-                place.place_id,
-                place.task_index,
-            )
+            key = (place.place_id, place.task_index)
 
             if key not in unique:
                 unique[key] = place
@@ -113,12 +104,13 @@ class PlaceSearchService:
         all_candidates = []
 
         for index, task in enumerate(tasks):
-
             keyword = task.get("keyword")
 
-            location = (
+            # 优先使用任务指定地点，否则使用用户起点。
+            search_location = (
                 task.get("location")
                 or start_location
+                or ""
             )
 
             if not keyword:
@@ -126,7 +118,7 @@ class PlaceSearchService:
 
             raw_result = self.search_func(
                 keyword,
-                location,
+                search_location,
             )
 
             if not raw_result:
@@ -134,12 +126,16 @@ class PlaceSearchService:
 
             if isinstance(raw_result, dict):
                 pois = raw_result.get("pois", [])
-            else:
+            elif isinstance(raw_result, list):
                 pois = raw_result
+            else:
+                raise TypeError("POI 搜索结果必须是字典或列表")
 
             candidates = []
 
             for poi in pois:
+                if not isinstance(poi, dict):
+                    continue
 
                 place = self.normalize(
                     poi=poi,
@@ -151,12 +147,9 @@ class PlaceSearchService:
                     candidates.append(place)
 
             candidates = self.filter_places(candidates)
-
             all_candidates.extend(candidates)
 
-        all_candidates = self.deduplicate(
-            all_candidates
-        )
+        all_candidates = self.deduplicate(all_candidates)
 
         return [
             place.model_dump(mode="json")
