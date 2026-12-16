@@ -15,6 +15,15 @@ class ScheduleItem(BaseModel):
     title: str
     category: str = "other"
 
+    # 到达任务地点前的交通安排
+    travel_start_time: datetime | None = None
+    travel_end_time: datetime | None = None
+    travel_duration_before: float = Field(
+        default=0,
+        ge=0,
+        description="当前任务前的交通耗时，单位分钟",
+    )
+
     start_time: datetime
     end_time: datetime
 
@@ -23,11 +32,7 @@ class ScheduleItem(BaseModel):
         description="任务预计耗时，单位分钟",
     )
 
-    duration_is_estimated: bool = Field(
-        default=False,
-        description="是否使用默认耗时估算",
-    )
-
+    duration_is_estimated: bool = False
     status: str = "planned"
 
 
@@ -127,5 +132,7 @@ class FinalPlan(BaseModel):
     validation: PlanValidation = Field(
         default_factory=lambda: PlanValidation(is_valid=False)
     )
+
+
 
 

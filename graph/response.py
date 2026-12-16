@@ -52,10 +52,8 @@ def create_response_node(llm: BaseChatModel):
                 "distance": route.get("distance"),
                 "duration_minutes": route.get("duration_minutes"),
                 "selected_option": {
-                    "duration": selected_option.get("duration"),
-                    "cost": selected_option.get("cost"),
-                    "segments": selected_option.get("segments"),
-                } if selected_option else None,
+                "cost": selected_option.get("cost"),
+                 } if selected_option else None,
             })
 
         # 4. 提取时间安排
@@ -64,9 +62,17 @@ def create_response_node(llm: BaseChatModel):
         for item in final_plan.get("schedule", []):
             schedule.append({
                 "title": item.get("title"),
+                "travel_start_time": item.get("travel_start_time"),
+                "travel_end_time": item.get("travel_end_time"),
+                "travel_duration_before": item.get(
+                    "travel_duration_before", 0
+                ),
                 "start_time": item.get("start_time"),
                 "end_time": item.get("end_time"),
                 "duration": item.get("duration"),
+                "duration_is_estimated": item.get(
+                    "duration_is_estimated", False
+                ),
             })
 
         # 5. 提取预算
@@ -74,10 +80,18 @@ def create_response_node(llm: BaseChatModel):
 
         budget_payload = {
             "total_budget": budget.get("total_budget"),
-            "estimated_total": budget.get("estimated_total"),
+            "task_cost": budget.get("task_cost"),
+            "transport_cost": budget.get("transport_cost"),
+            "known_cost": budget.get("known_cost"),
             "remaining_budget": budget.get("remaining_budget"),
             "within_budget": budget.get("within_budget"),
-            "has_unknown_cost": budget.get("has_unknown_cost"),
+            "unknown_task_cost_count": budget.get(
+                "unknown_task_cost_count", 0
+            ),
+            "unknown_transport_cost_count": budget.get(
+                "unknown_transport_cost_count", 0
+            ),
+            "has_unknown_cost": budget.get("has_unknown_cost", False),
         }
 
         # 6. 提取校验结果

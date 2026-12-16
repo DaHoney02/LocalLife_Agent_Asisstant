@@ -202,14 +202,31 @@ class PlanValidationService:
                     f"任务「{item.get('title')}」预计完成时间超过截止时间"
                 )
 
-        # 6. 检查路线信息
+        # 6. 按任务索引检查路线完整性
+        route_by_task_index = {
+            route.get("task_index"): route
+            for route in route_segments
+            if route.get("task_index") is not None
+        }
+
         if tasks and not route_segments:
             warnings.append("当前没有可用的路线规划信息")
 
-        if len(route_segments) < len(tasks):
-            warnings.append(
-                "部分任务没有匹配到有效路线，请检查地点或交通信息"
-            )
+        for index, task in enumerate(tasks):
+            title = task.get("title", f"任务{index + 1}")
+            route = route_by_task_index.get(index)
+
+            if route is None:
+                warnings.append(
+                    f"任务「{title}」没有匹配到路线信息"
+                )
+                continue
+
+            if route.get("duration_minutes") is None:
+                warnings.append(
+                    f"任务「{title}」已匹配地点，"
+                    "但没有获取到有效交通耗时"
+                )
 
         # 7. 检查预算
         if budget_summary.get("within_budget") is False:

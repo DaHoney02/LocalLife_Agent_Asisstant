@@ -37,6 +37,7 @@ def create_finalize_plan_node():
                     tasks=tasks,
                     start_time=start_time,
                     preserve_order=True,
+                    route_segments=route_segments,
                 )
             except (TypeError, ValueError, OverflowError) as exc:
                 errors.append(f"时间安排生成失败：{exc}")
@@ -76,13 +77,25 @@ def create_finalize_plan_node():
             "summary": "本地生活事务计划",
             "start_location": state.get("start_location"),
             "start_time": start_time,
+
             "tasks": tasks,
             "execution_order": state.get("execution_order", []),
+
             "place_candidates": state.get("place_candidates", []),
             "route_segments": route_segments,
+
             "schedule": schedule,
-            "total_duration": schedule_result.get("total_duration", 0),
+            "total_duration": schedule_result.get(
+                "total_duration", 0
+            ),
+
+            # 兼容旧字段，同时统一预算数据
+            "budget": budget_summary,
             "budget_summary": budget_summary,
+
+            # 保留完整校验信息
+            "validation_issues": validation_result["blocking_issues"],
+            "warnings": validation_result["warnings"],
             "validation": validation_result,
         }
 

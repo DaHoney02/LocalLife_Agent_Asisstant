@@ -111,39 +111,120 @@ def _get_task_duration(
     return duration, False
 
 
+
 def calculate_schedule(
     tasks: list[dict[str, Any]],
     start_time: datetime | str,
-    preserve_order:bool=False
+    preserve_order: bool = False,
+    route_segments: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """
-    根据任务耗时生成初步时间安排。
+    根据任务耗时和路线信息生成时间安排。
 
-    当前版本：
-    - 计算任务开始时间和结束时间。
-    - 检查任务是否超过截止时间。
-    - 标记使用默认耗时的任务。
-    - 汇总任务总耗时。
-
-    暂不计算交通时间，等待后续路线服务接入。
+    route_segments 中：
+    - task_index：路线到达的任务索引
+    - from_task_index：路线出发的任务索引
+    - from_task_index=None：从用户初始位置出发
     """
+
     normalized_start_time = normalize_datetime(start_time)
 
     if normalized_start_time is None:
         raise ValueError("开始时间不能为空")
 
-    ordered_tasks = list(tasks) if preserve_order else sort_tasks(tasks)
+    # 保留原始索引，避免排序后任务与路线错位
+    indexed_tasks = list(enumerate(tasks))
+
+    if preserve_order:
+        ordered_tasks = indexed_tasks
+    else:
+        ordered_tasks = [
+            (original_index, task)
+            for original_index, task in sorted(
+                indexed_tasks,
+                key=lambda item: (
+                    _get_priority(item[1]),
+                    _get_deadline(item[1]) is None,
+                    (
+                        _get_deadline(item[1]).timestamp()
+                        if _get_deadline(item[1])
+                        else float("inf")
+                    ),
+                    item[0],
+                ),
+            )
+        ]
+
+    routes_by_task_index = {}
+
+    for route in route_segments or []:
+        task_index = route.get("task_index")
+
+        if task_index is not None:
+            routes_by_task_index[task_index] = route
 
     current_time = normalized_start_time
 
-    schedule: list[dict[str, Any]] = []
-    validation_issues: list[str] = []
-    warnings: list[str] = []
+    schedule = []
+    warnings = []
+    validation_issues = []
 
+    task_duration_total = 0
+    travel_duration_total = 0.0
     estimated_duration_count = 0
 
-    for index, task in enumerate(ordered_tasks):
-        title = task.get("title", f"任务{index + 1}")
+    previous_task_index = None
+
+    for position, (original_index, task) in enumerate(ordered_tasks):
+        title = task.get("title", f"任务{position + 1}")
+
+        route = routes_by_task_index.get(original_index)
+
+        travel_minutes = 0.0
+        travel_start_time = None
+        travel_end_time = None
+
+        if route is None:
+            warnings.append(
+                f"任务「{title}」没有可用路线，"
+                "未计入交通耗时"
+            )
+        else:
+            route_from_index = route.get("from_task_index")
+
+            # 检查路线起点是否与上一项执行任务一致
+            if route_from_index != previous_task_index:
+                warnings.append(
+                    f"任务「{title}」的路线起点与执行顺序不一致，"
+                    "未计入该段交通耗时"
+                )
+            else:
+                raw_minutes = route.get("duration_minutes")
+
+                try:
+                    if raw_minutes is None:
+                        raise ValueError("交通耗时为空")
+
+                    travel_minutes = float(raw_minutes)
+
+                    if travel_minutes < 0:
+                        raise ValueError("交通耗时不能为负数")
+
+                except (TypeError, ValueError):
+                    warnings.append(
+                        f"任务「{title}」的交通耗时无效，"
+                        "未计入该段交通耗时"
+                    )
+                    travel_minutes = 0.0
+
+        if travel_minutes > 0:
+            travel_start_time = current_time
+            travel_end_time = current_time + timedelta(
+                minutes=travel_minutes
+            )
+
+            current_time = travel_end_time
+            travel_duration_total += travel_minutes
 
         duration, is_estimated = _get_task_duration(task)
 
@@ -154,29 +235,49 @@ def calculate_schedule(
                 f"暂按 {DEFAULT_TASK_DURATION} 分钟估算"
             )
 
-        end_time = current_time + timedelta(minutes=duration)
+        task_start_time = current_time
+        task_end_time = task_start_time + timedelta(
+            minutes=duration
+        )
 
         deadline = _get_deadline(task)
 
-        if deadline and end_time > deadline:
+        if deadline and task_end_time > deadline:
             validation_issues.append(
                 f"任务「{title}」预计完成时间 "
-                f"{end_time.isoformat()}，"
+                f"{task_end_time.isoformat()}，"
                 f"超过截止时间 {deadline.isoformat()}"
             )
 
         schedule.append({
             "task_id": task.get("task_id"),
+            "task_index": original_index,
             "title": title,
             "category": task.get("category", "other"),
-            "start_time": current_time.isoformat(),
-            "end_time": end_time.isoformat(),
+
+            "travel_start_time": (
+                travel_start_time.isoformat()
+                if travel_start_time else None
+            ),
+            "travel_end_time": (
+                travel_end_time.isoformat()
+                if travel_end_time else None
+            ),
+            "travel_duration_before": round(
+                travel_minutes, 1
+            ),
+
+            "start_time": task_start_time.isoformat(),
+            "end_time": task_end_time.isoformat(),
             "duration": duration,
             "duration_is_estimated": is_estimated,
             "status": task.get("status", "planned"),
         })
 
-        current_time = end_time
+        current_time = task_end_time
+        task_duration_total += duration
+
+        previous_task_index = original_index
 
     total_duration = (
         current_time - normalized_start_time
@@ -184,13 +285,16 @@ def calculate_schedule(
 
     return {
         "schedule": schedule,
-        "total_duration": total_duration,
-        "task_duration_total": total_duration,
-        "travel_duration_total": 0,
+        "total_duration": round(total_duration, 1),
+        "task_duration_total": task_duration_total,
+        "travel_duration_total": round(
+            travel_duration_total, 1
+        ),
         "estimated_duration_count": estimated_duration_count,
         "validation_issues": validation_issues,
         "warnings": warnings,
     }
+
 
 
 # 兼容原有函数调用

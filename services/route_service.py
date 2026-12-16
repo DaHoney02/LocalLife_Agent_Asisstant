@@ -133,6 +133,7 @@ class RoutePlanningService:
                     "to_location": destination,
                     "from_city_code": current_city_code,
                     "to_city_code": destination_city_code,
+                    "from_task_index": current_task_index,
                     "task_index": task_index,
                     "task_title": task.get("title"),
                     "place_id": place.get("place_id"),
@@ -146,11 +147,17 @@ class RoutePlanningService:
                     ),
                     "selected_option": best_option,
                     "all_options": options,
+
                 })
 
                 # 下一段路线从当前任务地点出发。
-                current_coordinate = destination
-                current_city_code = destination_city_code
+                current_coordinate = start_coordinate
+                current_city_code = start_city_code
+                current_task_index = task_index
+
+                # 当前路线起点对应的任务索引。
+                # None 表示从用户最初的起点出发。
+                current_task_index = None
 
             except Exception as exc:
                 warnings.append(
