@@ -40,13 +40,14 @@ class LLMFactory:
         # 2. GLM 模型：使用阿里云百炼智谱专属接口
         elif model.upper().startswith("ZHIPU/GLM"):
             api_key = os.getenv("DASHSCOPE_API_KEY")
-            base_url = os.getenv("GLM_BASE_URL")
+            # 兼容 README 中的 DashScope 配置，避免重复维护相同 URL。
+            base_url = os.getenv("GLM_BASE_URL") or os.getenv("DASHSCOPE_BASE_URL")
 
             if not api_key:
                 raise ValueError("未配置 DASHSCOPE_API_KEY")
 
             if not base_url:
-                raise ValueError("未配置 GLM_BASE_URL")
+                raise ValueError("未配置 GLM_BASE_URL 或 DASHSCOPE_BASE_URL")
 
             return ChatOpenAI(
                 api_key=api_key,

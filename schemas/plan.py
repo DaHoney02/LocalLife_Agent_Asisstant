@@ -23,6 +23,7 @@ class ScheduleItem(BaseModel):
         ge=0,
         description="当前任务前的交通耗时，单位分钟",
     )
+    task_index: int | None = None
 
     start_time: datetime
     end_time: datetime

@@ -76,6 +76,9 @@ class RoutePlanningService:
         route_segments = []
         execution_order = []
         warnings = []
+        # 当前路线起点对应的任务索引。
+        # None 表示从用户最初的起点出发。
+        current_task_index = None
 
         for task_index, task in enumerate(tasks):
             place = self._get_task_place(
@@ -150,14 +153,12 @@ class RoutePlanningService:
 
                 })
 
-                # 下一段路线从当前任务地点出发。
-                current_coordinate = start_coordinate
-                current_city_code = start_city_code
+                # 下一段路线从当前任务地点出发
+                current_coordinate = destination
+                current_city_code = destination_city_code
                 current_task_index = task_index
 
-                # 当前路线起点对应的任务索引。
-                # None 表示从用户最初的起点出发。
-                current_task_index = None
+
 
             except Exception as exc:
                 warnings.append(

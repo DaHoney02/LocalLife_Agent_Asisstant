@@ -11,6 +11,7 @@ from agents.task_agent import (
 )
 
 from graph.response import create_response_node
+from langchain_core.messages import AIMessage
 from graph.nodes import (
     create_search_places_node,
     create_route_planning_node,
@@ -79,7 +80,7 @@ def create_graph(model_name: str, is_async: bool = True):
 
     graph.add_node(
         "check_information",
-        check_information_node,
+        lambda state: _check_information_with_response(state),
     )
 
     graph.add_node(
@@ -135,6 +136,18 @@ def create_graph(model_name: str, is_async: bool = True):
     graph.add_edge("generate_response", END)
 
     return graph
+
+
+def _check_information_with_response(state: PublicState) -> dict:
+    """在停止等待补充信息前，将需要用户回答的问题写入对话。"""
+    result = check_information_node(state)
+    if result.get("awaiting_user_input"):
+        questions = result.get("clarification_questions", [])
+        content = "请补充以下信息后，我再继续规划：\n" + "\n".join(
+            f"- {question}" for question in questions
+        )
+        result["messages"] = [AIMessage(content=content)]
+    return result
 
 
 def init_app(model_name: str, is_async: bool = True):
