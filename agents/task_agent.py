@@ -6,6 +6,7 @@ from langchain_core.messages import SystemMessage, HumanMessage, AIMessage
 
 from schemas.task import TaskExtractionResult
 from services.validation_service import InformationCheckService
+from utils.token_tracker import log_token_usage
 
 
 class TaskExtractionAgent:
@@ -24,7 +25,8 @@ class TaskExtractionAgent:
         #使用模型的with_structured_output结构化输出能力
         self.structured_llm=llm.with_structured_output(
             TaskExtractionResult,
-            method="function_calling"
+            method="function_calling",
+            include_raw=True
         )
     def _build_system_prompt(self)->str:
         """构造任务提取提示词"""
@@ -97,23 +99,69 @@ class TaskExtractionAgent:
         if not user_request or not user_request.strip():
             raise  ValueError("用户需求不能为空")
 
-        messages=[SystemMessage(content=self._build_system_prompt())]
+        messages = [
+            SystemMessage(
+                content=self._build_system_prompt()
+            )
+        ]
+
         if conversation_context:
-            messages.append(HumanMessage(
-                content="以下是此前的对话背景，仅用于理解当前需求：\n"
-                f"{conversation_context}"
+            messages.append(
+                SystemMessage(
+                    content=(
+                        "以下是此前对话中仍然有效的信息，"
+                        "仅用于理解用户本轮补充或修改的内容。"
+                        "如果本轮要求与历史信息冲突，以本轮要求为准。\n\n"
+                        f"{conversation_context}"
+                    )
+                )
+            )
+
+        messages.append(
+            HumanMessage(
+                content=user_request
             )
         )
-        messages.append(HumanMessage(content=user_request))
-        result=self.structured_llm.invoke(messages)
 
-        if not isinstance(result,TaskExtractionResult):
-            result=TaskExtractionResult.model_validate(result)
+        result = self.structured_llm.invoke(messages)
 
-        if not result.tasks:
+        # 1. 获取原始模型响应
+        raw_response = result.get("raw")
+
+        # 2. 记录任务提取阶段的 Token 用量
+        if raw_response is not None:
+            log_token_usage(
+                node_name="extract_tasks",
+                model_name=(
+                        getattr(self.llm, "model_name", None)
+                        or getattr(self.llm, "model", "unknown")
+                ),
+                response=raw_response,
+            )
+
+        # 3. 检查结构化输出解析结果
+        parsing_error = result.get("parsing_error")
+        if parsing_error is not None:
+            raise ValueError(
+                f"任务结构化输出解析失败：{parsing_error}"
+            )
+
+        parsed_result = result.get("parsed")
+
+        if parsed_result is None:
+            raise ValueError("模型未返回有效的结构化任务数据")
+
+        # 4. 确保返回 Pydantic 对象
+        if not isinstance(parsed_result, TaskExtractionResult):
+            parsed_result = TaskExtractionResult.model_validate(
+                parsed_result
+            )
+
+        if not parsed_result.tasks:
             raise ValueError("未能从用户需求中提取出有效生活任务")
 
-        return result
+        return parsed_result
+
 
 def extract_tasks_node(
     state: dict[str, Any],
@@ -230,39 +278,69 @@ def check_information_node(
     }
 
 
+
 def get_conversation_context(
     messages: list,
-    exclude_latest_user:bool=True
+    exclude_latest_user: bool = True,
+    max_messages: int = 4,
+    max_chars_per_message: int = 500,
+    max_total_chars: int = 1500,
 ) -> str:
-    """提取最近的对话上下文,不重复包含当前用户输入"""
+    """
+    提取精简的多轮对话上下文。
 
-    history = []
-    selected_messages=messages[-8:]
+    处理原则：
+    1. 只保留最近几条有效消息。
+    2. 排除当前用户输入，避免重复传递。
+    3. 限制单条消息和总上下文长度。
+    4. 忽略过长的助手计划回复。
+    """
+
+    if not messages:
+        return ""
+
+    selected_messages = messages[-(max_messages + 1):]
+
     if exclude_latest_user:
+        for index in range(len(selected_messages) - 1, -1, -1):
+            message = selected_messages[index]
 
-        for index in range(len(selected_messages) - 1,-1,-1):
-
-            if isinstance(selected_messages[index], HumanMessage):
-                selected_messages=(
-                    selected_messages[:index]+selected_messages[index + 1:]
-                )
+            if isinstance(message, HumanMessage):
+                selected_messages.pop(index)
                 break
 
-    for message in selected_messages:
-        if isinstance(message,HumanMessage):
-            role = "用户"
+    context_parts = []
+    total_chars = 0
 
+    for message in selected_messages:
+        content = getattr(message, "content", "")
+
+        if not isinstance(content, str) or not content.strip():
+            continue
+
+        if isinstance(message, HumanMessage):
+            role = "用户"
         elif isinstance(message, AIMessage):
             role = "助手"
-
         else:
             continue
 
-        content = message.content
+        content = content.strip()
 
-        if isinstance(content, str):
-            history.append(
-                f"{role}：{content}"
-            )
+        # 跳过过长的助手回复，避免完整计划重复进入上下文。
+        if role == "助手" and len(content) > max_chars_per_message:
+            continue
 
-    return "\n".join(history)
+        content = content[:max_chars_per_message]
+
+        remaining = max_total_chars - total_chars
+
+        if remaining <= 0:
+            break
+
+        content = content[:remaining]
+
+        context_parts.append(f"{role}：{content}")
+        total_chars += len(content)
+
+    return "\n".join(context_parts)

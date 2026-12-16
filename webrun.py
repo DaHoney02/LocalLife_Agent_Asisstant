@@ -8,13 +8,18 @@ from langchain_core._api.beta_decorator import LangChainBetaWarning
 
 from graph.graph import init_app
 from utils.helper import save_chat_history, get_thread_id
+import logging
 
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s | %(levelname)s | %(name)s | %(message)s",
+)
 
 warnings.filterwarnings("ignore", category=LangChainBetaWarning)
 
 _ = load_dotenv(find_dotenv())
 
-app = init_app(model_name="deepseek-v4.1-flash-1017")
+app = init_app(model_name="ZHIPU/GLM-5.4")
 
 # 异步生成器核心
 async def process_message(

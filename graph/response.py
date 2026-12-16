@@ -1,45 +1,138 @@
 
 from typing import Any
+from utils.token_tracker import log_token_usage
 
 from langchain_core.language_models import BaseChatModel
-from langchain_core.messages import SystemMessage, HumanMessage
+from langchain_core.messages import SystemMessage, HumanMessage, AIMessage
 
 
 def create_response_node(llm: BaseChatModel):
     """创建最终计划回复节点。"""
 
-    async def response_node(state: dict[str, Any]) -> dict[str, Any]:
+    def build_response_payload(final_plan: dict) -> dict:
+        """
+        提取最终回复需要的数据。
 
+        不修改原始 final_plan，只构造供 LLM 使用的精简数据。
+        """
+
+        # 1. 提取任务信息
+        tasks = []
+
+        for task in final_plan.get("tasks", []):
+            tasks.append({
+                "title": task.get("title"),
+                "category": task.get("category"),
+                "estimated_dur": task.get("estimated_dur"),
+                "deadline": task.get("deadline"),
+                "estimated_cost": task.get("estimated_cost"),
+            })
+
+        # 2. 提取地点信息
+        places = []
+
+        for place in final_plan.get("place_candidates", []):
+            places.append({
+                "name": place.get("name"),
+                "address": place.get("address"),
+                "distance": place.get("distance"),
+                "category": place.get("category"),
+                "task_index": place.get("task_index"),
+            })
+
+        # 3. 提取路线信息
+        routes = []
+
+        for route in final_plan.get("route_segments", []):
+            selected_option = route.get("selected_option") or {}
+
+            routes.append({
+                "task_title": route.get("task_title"),
+                "place_name": route.get("place_name"),
+                "distance": route.get("distance"),
+                "duration_minutes": route.get("duration_minutes"),
+                "selected_option": {
+                    "duration": selected_option.get("duration"),
+                    "cost": selected_option.get("cost"),
+                    "segments": selected_option.get("segments"),
+                } if selected_option else None,
+            })
+
+        # 4. 提取时间安排
+        schedule = []
+
+        for item in final_plan.get("schedule", []):
+            schedule.append({
+                "title": item.get("title"),
+                "start_time": item.get("start_time"),
+                "end_time": item.get("end_time"),
+                "duration": item.get("duration"),
+            })
+
+        # 5. 提取预算
+        budget = final_plan.get("budget_summary") or {}
+
+        budget_payload = {
+            "total_budget": budget.get("total_budget"),
+            "estimated_total": budget.get("estimated_total"),
+            "remaining_budget": budget.get("remaining_budget"),
+            "within_budget": budget.get("within_budget"),
+            "has_unknown_cost": budget.get("has_unknown_cost"),
+        }
+
+        # 6. 提取校验结果
+        validation = final_plan.get("validation") or {}
+
+        validation_payload = {
+            "is_valid": validation.get("is_valid"),
+            "blocking_issues": validation.get("blocking_issues", []),
+            "warnings": validation.get("warnings", []),
+        }
+
+        return {
+            "summary": final_plan.get("summary"),
+            "start_location": final_plan.get("start_location"),
+            "start_time": final_plan.get("start_time"),
+            "tasks": tasks,
+            "places": places,
+            "routes": routes,
+            "schedule": schedule,
+            "total_duration": final_plan.get("total_duration"),
+            "budget": budget_payload,
+            "validation": validation_payload,
+        }
+
+    async def response_node(state: dict[str, Any]) -> dict[str, Any]:
         final_plan = state.get("final_plan", {})
 
         if not final_plan:
             return {
-                "status": "failed",
-                "errors": ["最终计划数据为空，无法生成回复"],
+                "messages": [
+                    AIMessage(
+                        content="当前暂时没有生成有效计划，请检查任务信息后重试。"
+                    )
+                ]
             }
 
+        response_payload = build_response_payload(final_plan)
+
         content = f"""
-请根据以下结构化计划，向用户生成清晰、准确的中文回复。
+        你是一个严谨的本地生活事务规划助手。
 
-最终计划：
-{final_plan}
+        请根据下面的结构化计划，为用户生成清晰、简洁的中文回复。
 
-展示要求：
-1. 先概括本次生活事务计划。
-2. 按任务执行顺序展示任务。
-3. 展示每项任务的预计开始时间和结束时间。
-4. 展示对应地点和可用路线信息。
-5. 展示已知费用、预算余额和未知费用数量。
-6. 明确说明路线、费用或时间中尚未确认的信息。
-7. 如果 validation.is_valid 为 false，
-   必须说明计划存在待处理问题。
-8. warnings 中的提示不能省略。
-9. 不得编造地点、路线、耗时、价格或营业时间。
-10. 不得声称已经完成预约、付款或保存计划。
+        要求：
+        1. 按照任务执行顺序展示计划。
+        2. 展示任务对应的地点、时间和路线信息。
+        3. 说明预算情况。
+        4. 明确指出计划中的问题和不确定信息。
+        5. 不得编造地点、价格、时间或交通方式。
+        6. 如果某项信息缺失，明确说明暂未获取。
+        7. 不要重复输出大量原始数据。
 
-注意：
-所有金额、时间和路线数据必须以结构化计划为准。
-"""
+        结构化计划：
+        {response_payload}
+        """
 
         response = await llm.ainvoke([
             SystemMessage(
@@ -47,6 +140,12 @@ def create_response_node(llm: BaseChatModel):
             ),
             HumanMessage(content=content),
         ])
+
+        log_token_usage(
+            node_name="generate_response",
+            model_name=getattr(llm, "model_name", "unknown"),
+            response=response,
+        )
 
         return {
             "messages": [response],

@@ -1,7 +1,7 @@
 from datetime import datetime, timezone, timedelta
+from uuid import uuid4
 import csv
 import os
-from uuid import uuid4
 
 
 def get_thread_id() -> str:
@@ -11,29 +11,51 @@ def get_thread_id() -> str:
 def get_current_local_datetime():
     return datetime.now().strftime("%Y-%m-%d %H:%M:%S %Z")
 
-def get_thread_id():
-    print('step1')
-    return get_current_local_datetime().replace("-", "_").replace(":", "")
 
 def save_chat_history(app, config):
-    """保存当前Graph对话消息"""
-    state=app.get_state(config)
-    messages = state.values.get("messages",[])
-    thread_id = config['configurable']['thread_id']
-    folder_path = os.path.join(os.getcwd(), 'history')
-    os.makedirs(folder_path, exist_ok=True)
-    file_path = os.path.join(folder_path, f'{thread_id}.csv')
+    """
+    保存当前 Graph 对话消息。
+    """
 
-    with open(file_path, 'w', newline='',encoding="utf-8-sig") as csvfile:
+    state = app.get_state(config)
+    messages = state.values.get("messages", [])
+
+    thread_id = config["configurable"]["thread_id"]
+
+    folder_path = os.path.join(
+        os.getcwd(),
+        "history"
+    )
+
+    os.makedirs(
+        folder_path,
+        exist_ok=True
+    )
+
+    file_path = os.path.join(
+        folder_path,
+        f"{thread_id}.csv"
+    )
+
+    with open(
+        file_path,
+        "w",
+        newline="",
+        encoding="utf-8-sig"
+    ) as csvfile:
+
         writer = csv.writer(csvfile)
-        writer.writerows(["role","content"])
+
+        writer.writerow(["role", "content"])
+
         for message in messages:
-            writer.writerows([
-                message.type,
-                message.content
+            writer.writerow([
+                getattr(message, "type", "unknown"),
+                str(getattr(message, "content", ""))
             ])
 
     return file_path
+
 
 
 
