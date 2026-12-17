@@ -92,6 +92,17 @@ class TaskExtractionAgent:
 5. 不要因为用户本轮只提供了一个地点或时间，
    就丢弃历史对话中的其他有效任务。
 6. 对无法确定的信息继续保留为空，不得自行推断。
+
+七、普通对话处理规则
+
+1. 如果用户输入属于普通聊天、问候、身份询问、
+   能力询问或一般知识问题，不应强行提取生活事务。
+2. 此时 tasks 必须返回空列表。
+3. assistant_reply 必须生成简短、自然、准确的中文回复。
+4. 如果用户输入包含明确的生活事务，
+   则正常提取 tasks，assistant_reply 返回 null。
+5. 不得将普通聊天错误识别为购物、维修、
+   取件等生活事务。
 """
 
     def extract(self,user_request:str,conversation_context:str |None=None)->TaskExtractionResult:
@@ -157,9 +168,6 @@ class TaskExtractionAgent:
                 parsed_result
             )
 
-        if not parsed_result.tasks:
-            raise ValueError("未能从用户需求中提取出有效生活任务")
-
         return parsed_result
 
 
@@ -208,6 +216,15 @@ def extract_tasks_node(
             user_request=user_request,
             conversation_context=conversation_context,
         )
+        if not result.tasks:
+            assistant_reply=result.assistant_reply or "我是你的本地生活助手，可帮助你拆解生活事务、搜索附近服务和规划办事路线。"
+            return {
+                "user_request":user_request,
+                "tasks":[],
+                "messages":[AIMessage(content=assistant_reply)],
+                "status":"general_chat",
+                "awaiting_user_input":False
+            }
 
         return {
             "user_request": user_request,

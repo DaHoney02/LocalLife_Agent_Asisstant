@@ -18,8 +18,18 @@ def create_finalize_plan_node():
 
         tasks = state.get("tasks", [])
         route_segments = state.get("route_segments", [])
+        place_candidates = state.get("place_candidates", [])
+
         start_time = state.get("start_time")
         total_budget = state.get("total_budget")
+
+        # 保留上游节点的错误和状态信息
+        upstream_errors = list(state.get("errors", []))
+        upstream_warnings = list(
+            state.get("non_blocking_warnings", [])
+        )
+
+        upstream_status = state.get("status", "")
 
         # 1. 生成时间安排
         schedule_result = {
@@ -55,7 +65,16 @@ def create_finalize_plan_node():
         )
 
         # 3. 合并前序节点的提示
-        warnings = list(state.get("non_blocking_warnings", []))
+        # 合并所有阶段产生的问题
+        warnings = list(upstream_warnings)
+
+        warnings.extend(upstream_errors)
+
+        warnings.extend(schedule_result.get("warnings", []))
+        warnings.extend(schedule_result.get("validation_issues", []))
+        warnings.extend(errors)
+
+        warnings = list(dict.fromkeys(warnings))
 
         warnings.extend(schedule_result.get("warnings", []))
         warnings.extend(schedule_result.get("validation_issues", []))
@@ -71,6 +90,38 @@ def create_finalize_plan_node():
             budget_summary=budget_summary,
             existing_warnings=warnings,
         )
+
+        # 检查是否存在没有匹配地点的任务
+        matched_task_indexes = {
+            item.get("task_index")
+            for item in place_candidates
+            if item.get("task_index") is not None
+        }
+
+        missing_place_tasks = [
+            task.get("title", "未命名任务")
+            for index, task in enumerate(tasks)
+            if index not in matched_task_indexes
+        ]
+
+        for task_title in missing_place_tasks:
+            warnings.append(
+                f"任务「{task_title}」尚未匹配到具体地点"
+            )
+
+        # 检查上游业务是否发生失败
+        upstream_failed = (
+                upstream_status in {
+            "failed",
+            "places_not_found",
+            "route_unavailable",
+        }
+                or bool(upstream_errors)
+                or bool(errors)
+                or bool(missing_place_tasks)
+        )
+
+        warnings = list(dict.fromkeys(warnings))
 
         # 5. 组装最终数据
         final_plan_data = {
@@ -105,15 +156,27 @@ def create_finalize_plan_node():
         ).model_dump(mode="json")
 
         # 7. 返回 LangGraph State 更新
+        # 只有业务流程和最终校验均正常，才能标记为可用计划
+        plan_ready = (
+                validation_result["is_valid"]
+                and not upstream_failed
+        )
+
         return {
             "schedule": schedule,
             "budget_summary": budget_summary,
             "validation_issues": validation_result["blocking_issues"],
-            "non_blocking_warnings": validation_result["warnings"],
+            "non_blocking_warnings": list(
+                dict.fromkeys(
+                    validation_result["warnings"] + warnings
+                )
+            ),
             "final_plan": final_plan,
+            # 保留上游错误，避免后续节点丢失错误信息
+            "errors": upstream_errors + errors,
             "status": (
                 "plan_ready"
-                if validation_result["is_valid"]
+                if plan_ready
                 else "plan_needs_review"
             ),
         }

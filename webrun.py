@@ -3,7 +3,7 @@ import gradio as gr
 import warnings
 
 from dotenv import load_dotenv, find_dotenv
-from langchain_core.messages import HumanMessage
+from langchain_core.messages import HumanMessage, AIMessage
 from langchain_core._api.beta_decorator import LangChainBetaWarning
 
 from graph.graph import init_app
@@ -19,7 +19,7 @@ warnings.filterwarnings("ignore", category=LangChainBetaWarning)
 
 _ = load_dotenv(find_dotenv())
 
-app = init_app(model_name="ZHIPU/GLM-5.4")
+app = init_app(model_name="qwen3.5-35b-a3b")
 
 # 异步生成器核心
 async def process_message(
@@ -54,34 +54,39 @@ async def process_message(
     chatbot_history.append((user_message, None))
 
     formatted_user_message = HumanMessage(content=user_message)
+    assistant_content=""
+
 
     print("formatted_user_message:", formatted_user_message)
 
     # 3. 执行 LangGraph 流式调用
     async for event in app.astream_events(
-        {"messages": formatted_user_message},
-        config=config,
-        version="v1",
+            {"messages": formatted_user_message},
+            config=config,
+            version="v1",
     ):
         kind = event["event"]
+        metadata = event.get("metadata", {})
+        node_name = metadata.get("langgraph_node")
 
+        # 1. 处理最终回复节点的流式输出
         if kind == "on_chat_model_stream":
+            if node_name != "generate_response":
+                continue
+
             content = event["data"]["chunk"].content
 
-            if content:
-                if chatbot_history and chatbot_history[-1][1] is not None:
-                    chatbot_history[-1] = (
-                        chatbot_history[-1][0],
-                        chatbot_history[-1][1] + content,
-                    )
-                else:
-                    chatbot_history[-1] = (
-                        chatbot_history[-1][0],
-                        content,
-                    )
+            if isinstance(content, str) and content:
+                assistant_content += content
+
+                chatbot_history[-1] = (
+                    chatbot_history[-1][0],
+                    assistant_content,
+                )
 
                 yield chatbot_history, debug_history, current_session_id
 
+        # 2. 工具开始
         elif kind == "on_tool_start":
             debug_history += (
                 f"Starting tool: {event['name']} "
@@ -90,6 +95,7 @@ async def process_message(
 
             yield chatbot_history, debug_history, current_session_id
 
+        # 3. 工具结束
         elif kind == "on_tool_end":
             debug_history += (
                 f"Done tool: {event['name']}\n"
@@ -99,10 +105,61 @@ async def process_message(
 
             yield chatbot_history, debug_history, current_session_id
 
+        # 4. 处理普通节点产生的 AI 回复
+        elif kind == "on_chain_end":
+            if node_name not in {
+                "extract_tasks",
+                "check_information",
+                "generate_response",
+            }:
+                continue
+
+            output = event["data"].get("output")
+
+            if not isinstance(output, dict):
+                continue
+
+            messages = output.get("messages", [])
+
+            if isinstance(messages, (AIMessage, HumanMessage)):
+                messages = [messages]
+
+            if not isinstance(messages, list):
+                continue
+
+            # 只取当前节点输出中的最后一条 AI 回复
+            latest_ai_message = next(
+                (
+                    message
+                    for message in reversed(messages)
+                    if isinstance(message, AIMessage)
+                ),
+                None,
+            )
+
+            if latest_ai_message is None:
+                continue
+
+            content = latest_ai_message.content
+
+            if not isinstance(content, str) or not content.strip():
+                continue
+
+            # 避免流式输出和节点结束事件重复展示
+            if content == assistant_content:
+                continue
+
+            assistant_content = content
+
+            chatbot_history[-1] = (
+                chatbot_history[-1][0],
+                content,
+            )
+
+            yield chatbot_history, debug_history, current_session_id
 
 def clear_input():
     return ""
-
 
 def start_gradio():
 

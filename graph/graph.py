@@ -22,15 +22,18 @@ from services.place_adapter import amap_search_adapter
 from services.location_adapter import amap_geocode_adapter
 from services.route_adapter import amap_route_adapter
 
-
 def route_after_extraction(state: PublicState) -> str:
-    """任务提取失败时终止，否则进入信息检查。"""
+    """根据任务提取结果决定工作流走向。"""
+    status=state.get("status")
+    # 如果提取失败，终止工作流
+    if status=="failed":
+        return END
 
-    if state.get("status") == "failed":
+    # 普通聊天，直接返回用户
+    if status=="general_chat":
         return END
 
     return "check_information"
-
 
 def route_after_information_check(state: PublicState) -> str:
     """根据必填信息检查结果决定是否继续。"""
@@ -42,7 +45,6 @@ def route_after_information_check(state: PublicState) -> str:
         return END
 
     return "search_places"
-
 
 def create_graph(model_name: str, is_async: bool = True):
     """创建本地生活事务规划工作流。"""

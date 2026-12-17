@@ -66,8 +66,19 @@ class TaskExtractionResult(BaseModel):
     """从用户自然语言提取出的任务集合"""
     model_config = ConfigDict(extra="forbid")
     tasks:list[LifeTask]=Field(
-        description="识别出的生活任务列表"
+        default_factory=list,
+        description="识别出的生活任务列表,没有生活事务时返回空列表"
     )
+    assistant_reply:str | None=Field(
+        default=None,
+        description=(
+            "当用户输入不属于生活事务规划，"
+            "例如问候、身份询问、能力询问或普通聊天时，"
+            "生成简短自然的中文回复；"
+            "如果存在生活事务任务，则返回null"
+        )
+    )
+
     start_location: str | None = Field(
         default=None,
         description="任务执行的起始位置"
