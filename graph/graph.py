@@ -62,7 +62,8 @@ def create_graph(model_name: str, is_async: bool = True):
 
     # 3. 创建业务节点
     search_places_node = create_search_places_node(
-        search_func=amap_search_adapter
+        search_func=amap_search_adapter,
+        geocode_func=amap_geocode_adapter,
     )
 
     route_planning_node = create_route_planning_node(

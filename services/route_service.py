@@ -1,30 +1,49 @@
+
 from typing import Any, Callable
 
 
 class RoutePlanningService:
-    """多任务公共交通路线编排服务。"""
+    """基于累计公共交通耗时，优化多任务地点组合。"""
 
-    def __init__(self, route_func: Callable):
+    def __init__(
+        self,
+        route_func: Callable,
+        beam_width: int = 5,
+    ):
         self.route_func = route_func
+        self.beam_width = beam_width
 
     @staticmethod
-    def _get_best_option(options: list[dict]) -> dict | None:
-        """选择预计耗时最短的公共交通方案。"""
+    def _to_int(value: Any, default: int = 0) -> int:
+        try:
+            return int(value)
+        except (TypeError, ValueError):
+            return default
+
+    @classmethod
+    def _get_best_option(
+        cls,
+        options: list[dict],
+    ) -> dict | None:
+        """优先选择耗时最短的公共交通方案，同耗时比较步行距离。"""
 
         valid_options = []
 
         for option in options:
-            try:
-                duration = int(option.get("duration"))
-            except (TypeError, ValueError):
-                continue
+            duration = cls._to_int(option.get("duration"), -1)
 
             if duration < 0:
                 continue
 
+            walking_distance = cls._to_int(
+                option.get("walking_distance"),
+                0,
+            )
+
             valid_options.append({
                 **option,
                 "duration": duration,
+                "walking_distance": walking_distance,
             })
 
         if not valid_options:
@@ -32,15 +51,18 @@ class RoutePlanningService:
 
         return min(
             valid_options,
-            key=lambda item: item["duration"],
+            key=lambda item: (
+                item["duration"],
+                item["walking_distance"],
+            ),
         )
 
     @staticmethod
-    def _get_task_place(
+    def _get_task_candidates(
         candidates: list[dict[str, Any]],
         task_index: int,
-    ) -> dict | None:
-        """获取任务对应的首选地点。"""
+    ) -> list[dict]:
+        """获取当前任务的全部有效地点候选。"""
 
         matched = [
             item
@@ -49,11 +71,7 @@ class RoutePlanningService:
             and item.get("location")
         ]
 
-        if not matched:
-            return None
-
-        # 地点搜索服务已按距离排序，这里取首选候选。
-        return matched[0]
+        return matched[:5]
 
     def build_routes(
         self,
@@ -70,114 +88,191 @@ class RoutePlanningService:
         if not start_city_code:
             raise ValueError("起点城市编码不能为空")
 
-        current_coordinate = start_coordinate
-        current_city_code = start_city_code
+        # 路线查询缓存，避免重复请求相同起终点。
+        route_cache: dict[tuple, dict] = {}
 
-        route_segments = []
-        execution_order = []
-        warnings = []
-        # 当前路线起点对应的任务索引。
-        # None 表示从用户最初的起点出发。
-        current_task_index = None
+        # 每个状态代表一种当前可行的地点组合。
+        beam = [{
+            "current_coordinate": start_coordinate,
+            "current_city_code": start_city_code,
+            "current_task_index": None,
+            "total_seconds": 0,
+            "total_distance": 0,
+            "route_segments": [],
+            "execution_order": [],
+            "warnings": [],
+        }]
 
         for task_index, task in enumerate(tasks):
-            place = self._get_task_place(
+            task_candidates = self._get_task_candidates(
                 place_candidates,
                 task_index,
             )
-            # 不论路线是否成功，都保留任务本身。
-            execution_order.append({
-                "task_index": task_index,
-                "task": task,
-                "place": place,
-            })
 
-            if not place:
-                warnings.append(
-                    f"任务「{task.get('title', '未命名任务')}」"
-                    "没有可用于路线规划的地点"
-                )
-                continue
-
-            destination = place["location"]
-            destination_city_code = place.get("citycode")
-
-            if not destination_city_code:
-                warnings.append(
-                    f"地点「{place.get('name')}」缺少城市编码，"
-                    "无法可靠计算公共交通路线"
-                )
-                continue
-            try:
-                route_result = self.route_func(
-                    origin=current_coordinate,
-                    destination=destination,
-                    origin_city_code=current_city_code,
-                    dest_city_code=destination_city_code,
-                )
-
-                options = route_result.get(
-                    "public_transport_options",
-                    [],
-                )
-
-                best_option = self._get_best_option(options)
-
-                if best_option is None:
-                    warnings.append(
-                        f"任务「{task.get('title')}」未获取到有效公共交通方案"
+            # 当前任务没有候选地点，不影响后续任务继续规划。
+            if not task_candidates:
+                for item in beam:
+                    item["execution_order"].append({
+                        "task_index": task_index,
+                        "task": task,
+                        "place": None,
+                    })
+                    item["warnings"].append(
+                        f"任务「{task.get('title', '未命名任务')}」"
+                        "没有可用于路线规划的地点"
                     )
-                    duration_seconds = None
-                else:
-                    duration_seconds = best_option["duration"]
+                continue
 
-                route_segments.append({
-                    "from_location": current_coordinate,
-                    "to_location": destination,
-                    "from_city_code": current_city_code,
-                    "to_city_code": destination_city_code,
-                    "from_task_index": current_task_index,
-                    "task_index": task_index,
-                    "task_title": task.get("title"),
-                    "place_id": place.get("place_id"),
-                    "place_name": place.get("name"),
-                    "distance": route_result.get("distance"),
-                    "duration_seconds": duration_seconds,
-                    "duration_minutes": (
-                        round(duration_seconds / 60, 1)
-                        if duration_seconds is not None
-                        else None
-                    ),
-                    "selected_option": best_option,
-                    "all_options": options,
+            expanded = []
 
-                })
+            for current in beam:
+                for place in task_candidates:
+                    destination = place["location"]
+                    destination_city_code = place.get("citycode")
 
-                # 下一段路线从当前任务地点出发
-                current_coordinate = destination
-                current_city_code = destination_city_code
-                current_task_index = task_index
+                    if not destination_city_code:
+                        continue
 
+                    cache_key = (
+                        current["current_coordinate"],
+                        destination,
+                        current["current_city_code"],
+                        destination_city_code,
+                    )
 
+                    try:
+                        if cache_key not in route_cache:
+                            route_cache[cache_key] = self.route_func(
+                                origin=current["current_coordinate"],
+                                destination=destination,
+                                origin_city_code=current["current_city_code"],
+                                dest_city_code=destination_city_code,
+                            )
 
-            except Exception as exc:
-                warnings.append(
-                    f"任务「{task.get('title')}」路线计算失败：{exc}"
+                        route_result = route_cache[cache_key]
+
+                        options = route_result.get(
+                            "public_transport_options",
+                            [],
+                        )
+
+                        best_option = self._get_best_option(options)
+
+                        if best_option is None:
+                            continue
+
+                        duration = best_option["duration"]
+
+                        distance = self._to_int(
+                            route_result.get("distance"),
+                            0,
+                        )
+
+                        segment = {
+                            "from_location": current["current_coordinate"],
+                            "to_location": destination,
+                            "from_city_code": current["current_city_code"],
+                            "to_city_code": destination_city_code,
+                            "from_task_index": current["current_task_index"],
+                            "task_index": task_index,
+                            "task_title": task.get("title"),
+                            "place_id": place.get("place_id"),
+                            "place_name": place.get("name"),
+                            "distance": route_result.get("distance"),
+                            "duration_seconds": duration,
+                            "duration_minutes": round(duration / 60, 1),
+                            "selected_option": best_option,
+                            "all_options": options,
+                        }
+
+                        expanded.append({
+                            "current_coordinate": destination,
+                            "current_city_code": destination_city_code,
+                            "current_task_index": task_index,
+                            "total_seconds": (
+                                current["total_seconds"] + duration
+                            ),
+                            "total_distance": (
+                                current["total_distance"] + distance
+                            ),
+                            "route_segments": (
+                                current["route_segments"] + [segment]
+                            ),
+                            "execution_order": (
+                                current["execution_order"] + [{
+                                    "task_index": task_index,
+                                    "task": task,
+                                    "place": place,
+                                }]
+                            ),
+                            "warnings": list(current["warnings"]),
+                        })
+
+                    except Exception:
+                        # 单个候选路线失败，不影响其他候选路线。
+                        continue
+
+            if expanded:
+                # 保留累计耗时最短的前 N 个组合。
+                expanded.sort(
+                    key=lambda item: (
+                        item["total_seconds"],
+                        item["total_distance"],
+                    )
                 )
 
-        total_travel_seconds = sum(
-            item["duration_seconds"]
-            for item in route_segments
-            if item["duration_seconds"] is not None
+                beam = expanded[:self.beam_width]
+
+            else:
+                # 当前任务所有候选都无法获得有效路线。
+                # 保留距离最近的候选，避免整个计划中断。
+                fallback = min(
+                    task_candidates,
+                    key=lambda item: self._to_int(
+                        item.get("distance"),
+                        10**9,
+                    ),
+                )
+
+                for item in beam:
+                    item["execution_order"].append({
+                        "task_index": task_index,
+                        "task": task,
+                        "place": fallback,
+                    })
+
+                    item["warnings"].append(
+                        f"任务「{task.get('title')}」"
+                        "未获取到有效公共交通路线，"
+                        "暂时保留距离最近的地点"
+                    )
+
+                    # 后续任务仍以该地点作为路线起点。
+                    item["current_coordinate"] = fallback["location"]
+
+                    if fallback.get("citycode"):
+                        item["current_city_code"] = fallback["citycode"]
+
+                    item["current_task_index"] = task_index
+
+        # 最终选择累计耗时最短的组合。
+        best_plan = min(
+            beam,
+            key=lambda item: (
+                item["total_seconds"],
+                item["total_distance"],
+            ),
         )
 
+        total_seconds = best_plan["total_seconds"]
+
         return {
-            "route_segments": route_segments,
-            "execution_order": execution_order,
-            "total_travel_seconds": total_travel_seconds,
+            "route_segments": best_plan["route_segments"],
+            "execution_order": best_plan["execution_order"],
+            "total_travel_seconds": total_seconds,
             "total_travel_minutes": round(
-                total_travel_seconds / 60,
+                total_seconds / 60,
                 1,
             ),
-            "warnings": warnings,
+            "warnings": list(dict.fromkeys(best_plan["warnings"])),
         }

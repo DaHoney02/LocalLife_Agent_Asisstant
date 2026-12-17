@@ -69,6 +69,14 @@ class TaskExtractionResult(BaseModel):
         default_factory=list,
         description="识别出的生活任务列表,没有生活事务时返回空列表"
     )
+    preserve_task_order:bool=Field(
+        default=True,
+        description=(
+            "用户是否明确要求按照特定顺序执行任务。"
+            "例如先买菜再取快递、最后去药店，返回true；"
+            "如果只是罗列多个任务且没有明确顺序要求，返回false。"
+        )
+    )
     assistant_reply:str | None=Field(
         default=None,
         description=(

@@ -81,7 +81,7 @@ class TaskExtractionAgent:
 五、输出要求
 
 严格按照提供的数据结构返回结果。
-只提取信息，不负责搜索地点、计算路线或生成最终计划。
+
 
 六、多轮对话规则
 
@@ -103,6 +103,26 @@ class TaskExtractionAgent:
    则正常提取 tasks，assistant_reply 返回 null。
 5. 不得将普通聊天错误识别为购物、维修、
    取件等生活事务。
+   
+八、任务执行顺序识别
+
+1. 如果用户明确使用“先……再……”
+   “然后……”“最后……”等表达指定任务顺序，
+   preserve_task_order 返回 true。
+
+2. 如果用户只是列举多个生活事务，
+   没有明确要求执行顺序，
+   preserve_task_order 返回 false。
+
+3. 不得仅根据任务在句子中的出现顺序，
+   就认定用户要求固定执行顺序。
+
+4. 如果用户提出“必须先完成某任务”
+   “某任务结束后才能进行另一任务”等要求，
+   必须保留顺序约束。
+
+5. 无法判断时，默认返回 true，
+   优先保证用户原始意图不被改变。
 """
 
     def extract(self,user_request:str,conversation_context:str |None=None)->TaskExtractionResult:
@@ -245,7 +265,8 @@ def extract_tasks_node(
             ),
             "constraints": result.additional_constraints,
             "needs_clarification": False,
-            "status": "tasks_extracted"
+            "status": "tasks_extracted",
+            "preserve_task_order": result.preserve_task_order,
         }
 
     except Exception as exc:

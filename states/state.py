@@ -2,63 +2,46 @@ from typing import TypedDict, Annotated, NotRequired, Any
 
 from langgraph.graph.message import add_messages
 
-
 class PublicState(TypedDict):
 
     # 对话消息
     messages: Annotated[list, add_messages]
-
     # 原始用户需求
     user_request: NotRequired[str]
-
     # 提取后的结构化任务
     tasks: NotRequired[list[dict[str, Any]]]
-
     # 起始位置
     start_location: NotRequired[str | None]
-
     # 开始时间
     start_time: NotRequired[str | None]
-
     # 总预算
     total_budget: NotRequired[str | None]
-
     # 其他约束
     constraints: NotRequired[list[str]]
-
     # 地点搜索结果
     place_candidates: NotRequired[list[dict[str, Any]]]
-
+    # 每项任务的 POI 搜索状态
+    place_search_results: NotRequired[list[dict[str, Any]]]
     # 最终任务执行顺序
     execution_order: NotRequired[list[dict[str, Any]]]
-
     # 路线信息
     route_segments: NotRequired[list[dict[str, Any]]]
-
     # 最终生活事务计划
     final_plan: NotRequired[dict[str, Any]]
-
     # 校验问题
     validation_issues: NotRequired[list[str]]
-
     # 是否需要用户补充信息
     needs_clarification: NotRequired[bool]
-
     # 是否需要用户确认
     needs_confirmation: NotRequired[bool]
-
     # 当前工作流状态
     status: NotRequired[str]
-
     # 错误信息
     errors: NotRequired[list[str]]
-
     # 信息完整性检查
     missing_fields: NotRequired[list[str]]
-
     # 需要用户回答的问题
     clarification_questions: NotRequired[list[str]]
-
     # 非阻断性提示
     non_blocking_warnings: NotRequired[list[str]]
 
@@ -70,9 +53,14 @@ class PublicState(TypedDict):
 
     # 时间安排
     schedule: NotRequired[list[dict[str, Any]]]
-
     # 预算汇总
     budget_summary: NotRequired[dict[str, Any]]
+    # 起点经纬度
+    start_coordinate: NotRequired[str]
+    # 起点城市编码
+    start_city_code: NotRequired[str]
+    # 是否必须保留用户指定的任务顺序
+    preserve_task_order: NotRequired[bool]
 
 
 
