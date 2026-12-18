@@ -65,6 +65,17 @@ class PublicState(TypedDict):
     start_city_code: NotRequired[str]
     # 是否必须保留用户指定的任务顺序
     preserve_task_order: NotRequired[bool]
+    # 最终目的地意图
+    end_location: NotRequired[str | None]
+
+    # 最终目的地的具体地址
+    end_location_address: NotRequired[str | None]
+    # P3 人工确认状态，仅在当前会话生效
+    awaiting_confirmation: NotRequired[bool]
+    pending_action: NotRequired[str | None]
+    pending_edit: NotRequired[str | None]
+    session_id: NotRequired[str]
+    saved_plan_id: NotRequired[str | None]
 
 
 

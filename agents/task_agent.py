@@ -66,6 +66,13 @@ class TaskExtractionAgent:
 14. 只有用户明确提出回家、去公司或前往某个地点时才填写。
 15. 用户没有指定最终目的地时必须返回null。
 16. 不得将start_location自动复制为end_location。
+17. end_location表示用户最终目的地的意图。
+18. end_location_address表示可以实际用于地图地理编码的具体地址。
+19. 用户只说回家、去公司、回宿舍等，但没有提供地址时，
+    end_location可以填写对应意图，end_location_address必须为null。
+20. 只有用户明确给出具体地点或地址时，
+    才填写end_location_address。
+21. 不得把start_location当作end_location_address。
 
 三、任务拆解示例
 下班后先买菜，再取快递，最后去药店买药。
@@ -230,6 +237,39 @@ def extract_tasks_node(
             "status": "failed"
         }
 
+    # Handle confirmation actions before another extraction/API round trip.
+    action = user_request.strip().lower()
+    was_awaiting_confirmation = state.get("awaiting_confirmation", False)
+    if was_awaiting_confirmation:
+        if action in {"确认", "确认计划", "保存", "同意", "confirm"}:
+            from database.repository import PlanRepository
+            try:
+                plan_id = PlanRepository().save(
+                    state.get("final_plan", {}),
+                    state.get("session_id", "unknown"),
+                )
+            except Exception as exc:
+                return {
+                    "status": "awaiting_confirmation",
+                    "awaiting_confirmation": True,
+                    "errors": [f"计划保存失败：{exc}"],
+                    "messages": [AIMessage(content=f"计划保存失败，请稍后重试：{exc}")],
+                }
+            return {
+                "awaiting_confirmation": False,
+                "status": "plan_confirmed",
+                "saved_plan_id": plan_id,
+                "messages": [AIMessage(content=f"计划已确认并保存，编号：{plan_id}")],
+            }
+        if action in {"取消", "取消计划", "放弃", "cancel"}:
+            return {
+                "awaiting_confirmation": False,
+                "final_plan": {},
+                "status": "plan_cancelled",
+                "messages": [AIMessage(content="已取消本次计划。")],
+            }
+        # Other input is treated as an edit and continues through normal extraction.
+
     try:
         conversation_context = get_conversation_context(
             messages,
@@ -247,7 +287,10 @@ def extract_tasks_node(
                 "tasks":[],
                 "messages":[AIMessage(content=assistant_reply)],
                 "status":"general_chat",
-                "awaiting_user_input":False
+                "awaiting_user_input":False,
+                # 清空旧状态
+                "end_location": None,
+                "end_location_address": None,
             }
 
         return {
@@ -270,8 +313,11 @@ def extract_tasks_node(
             "constraints": result.additional_constraints,
             "needs_clarification": False,
             "status": "tasks_extracted",
+            "awaiting_confirmation": False,
+            "pending_edit": None,
             "preserve_task_order": result.preserve_task_order,
             "end_location": result.end_location,
+            "end_location_address": result.end_location_address,
         }
 
     except Exception as exc:
@@ -299,6 +345,8 @@ def check_information_node(
         start_location=state.get("start_location"),
         start_time=state.get("start_time"),
         total_budget=state.get("total_budget"),
+        end_location=state.get("end_location"),
+        end_location_address=state.get("end_location_address"),
     )
 
     # 存在阻断性问题：等待用户补充
@@ -319,7 +367,6 @@ def check_information_node(
         "awaiting_user_input": False,
         "status": "information_checked",
     }
-
 
 
 def get_conversation_context(

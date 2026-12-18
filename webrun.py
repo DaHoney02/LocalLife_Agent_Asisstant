@@ -61,7 +61,7 @@ async def process_message(
 
     # 3. 执行 LangGraph 流式调用
     async for event in app.astream_events(
-            {"messages": formatted_user_message},
+            {"messages": formatted_user_message, "session_id": current_session_id},
             config=config,
             version="v1",
     ):
@@ -215,6 +215,9 @@ def start_gradio():
                 )
 
                 submit_click = gr.Button("Send")
+                with gr.Row():
+                    confirm_button = gr.Button("确认计划")
+                    cancel_button = gr.Button("取消计划")
 
         # 6. 统一定义事件绑定
         def submit_action():
@@ -249,6 +252,20 @@ def start_gradio():
             clear_input,
             inputs=None,
             outputs=user_input,
+        )
+
+        # Confirmation actions share the same conversation and session pipeline.
+        confirm_button.click(
+            lambda: "确认",
+            outputs=user_input,
+        ).then(*submit_action()).then(
+            clear_input, inputs=None, outputs=user_input,
+        )
+        cancel_button.click(
+            lambda: "取消",
+            outputs=user_input,
+        ).then(*submit_action()).then(
+            clear_input, inputs=None, outputs=user_input,
         )
 
     demo.launch()

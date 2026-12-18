@@ -62,6 +62,7 @@ class PlanValidation(BaseModel):
     is_valid: bool
     blocking_issues: list[str] = Field(default_factory=list)
     warnings: list[str] = Field(default_factory=list)
+    route_chain_available:bool=True
 
 class FinalPlan(BaseModel):
     """
@@ -134,12 +135,14 @@ class FinalPlan(BaseModel):
         default_factory=lambda: PlanValidation(is_valid=False)
     )
 
+    # 用户最终目的地
     end_location: str | None = None
 
+    # 最后一段交通路线
     final_route: dict[str, Any] | None = None
 
+    # 最终目的地时间安排
     final_travel: dict[str, Any] | None = None
-
 
 
 

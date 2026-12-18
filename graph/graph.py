@@ -33,6 +33,12 @@ def route_after_extraction(state: PublicState) -> str:
     if status=="general_chat":
         return END
 
+    if status in {"confirm_pending", "plan_cancelled", "plan_confirmed", "edit_requested"}:
+        return END
+
+    if state.get("awaiting_confirmation"):
+        return END
+
     return "check_information"
 
 def route_after_information_check(state: PublicState) -> str:
@@ -106,6 +112,7 @@ def create_graph(model_name: str, is_async: bool = True):
         response_node,
     )
 
+
     # 5. 设置入口
     graph.add_edge(
         START,
@@ -136,7 +143,11 @@ def create_graph(model_name: str, is_async: bool = True):
     graph.add_edge("search_places", "plan_routes")
     graph.add_edge("plan_routes", "finalize_plan")
     graph.add_edge("finalize_plan", "generate_response")
-    graph.add_edge("generate_response", END)
+    graph.add_conditional_edges("generate_response", _route_confirmation, {
+        "await_confirmation": "await_confirmation", END: END,
+    })
+    graph.add_node("await_confirmation", _request_confirmation)
+    graph.add_edge("await_confirmation", END)
 
     return graph
 
@@ -151,6 +162,20 @@ def _check_information_with_response(state: PublicState) -> dict:
         )
         result["messages"] = [AIMessage(content=content)]
     return result
+
+
+def _request_confirmation(state: PublicState) -> dict:
+    """Mark a valid generated plan as pending the user's explicit approval."""
+    return {
+        "awaiting_confirmation": True,
+        "status": "awaiting_confirmation",
+        "messages": [AIMessage(content="计划已通过校验。请回复“确认”保存，或说明要修改的内容；回复“取消”放弃本次计划。")],
+    }
+
+
+def _route_confirmation(state: PublicState) -> str:
+    """Only plans that passed validation enter the confirmation step."""
+    return "await_confirmation" if state.get("status") == "plan_ready" else END
 
 
 def init_app(model_name: str, is_async: bool = True):

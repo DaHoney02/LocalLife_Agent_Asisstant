@@ -115,3 +115,13 @@ class TaskExtractionResult(BaseModel):
             "用户没有明确指定时必须返回null，不能默认返回起点。"
         ),
     )
+    end_location_address: str | None = Field(
+        default=None,
+        description=(
+            "最终目的地的具体地理地址。"
+            "只有用户明确提供了可用于地图地理编码的地址时才填写。"
+            "例如深圳市南山区科技园某路某号。"
+            "用户只说回家、去公司等意图，但没有提供具体地址时返回null。"
+            "不得虚构、推测或从其他用户信息中猜测地址。"
+        ),
+    )

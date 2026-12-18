@@ -233,6 +233,8 @@ def calculate_schedule(
     # 最近一个具有实际地点的任务索引。
     # 没有地点的任务不应该改变路线起点。
     previous_task_index = None
+    # 整条路线链是否连续、可用。
+    route_chain_available = True
 
     for position, (original_index, task) in enumerate(
         ordered_tasks
@@ -246,6 +248,8 @@ def calculate_schedule(
         travel_end_time = None
 
         if route is None:
+            route_chain_available = False
+
             warnings.append(
                 f"任务「{title}」没有匹配路线，"
                 "未计入交通耗时"
@@ -255,13 +259,19 @@ def calculate_schedule(
             route_from_index = route.get("from_task_index")
             route_status = route.get("status", "available")
 
+            # 1. 检查路线起点是否与前序任务一致
             if route_from_index != previous_task_index:
+                route_chain_available = False
+
                 warnings.append(
                     f"任务「{title}」的路线起点与执行顺序不一致，"
                     "未计入该段交通耗时"
                 )
 
+            # 2. 检查路线是否可用
             elif route_status != "available":
+                route_chain_available = False
+
                 warnings.append(
                     f"任务「{title}」的路线不可用，"
                     "未计入交通耗时"
@@ -280,10 +290,13 @@ def calculate_schedule(
                         raise ValueError("交通耗时不能为负数")
 
                 except (TypeError, ValueError):
+                    route_chain_available = False
+
                     warnings.append(
                         f"任务「{title}」的交通耗时无效，"
                         "未计入该段交通耗时"
                     )
+
                     travel_minutes = 0.0
 
         # 3. 计算交通时间
@@ -354,14 +367,23 @@ def calculate_schedule(
 
         # 只有路线段确实存在目的地时，才更新物理位置索引。
         # 即使路线不可用，后续路线仍可能以这个候选地点为起点。
-        if route and route.get("to_location"):
+        # 只有路线真实可用且存在目的地时，
+        # 才更新已经确认到达的地点。
+        if (
+                route
+                and route.get("status") == "available"
+                and route.get("to_location")
+                and route.get("duration_minutes") is not None
+        ):
             previous_task_index = original_index
 
 
     # 处理最后一个任务地点到用户最终目的地的路线
+    # 处理最后一个任务地点到用户最终目的地的路线
     final_route = next(
         (
-            route for route in (route_segments or [])
+            route
+            for route in (route_segments or [])
             if route.get("segment_type") == "final_destination"
         ),
         None,
@@ -369,52 +391,71 @@ def calculate_schedule(
 
     final_travel = None
 
+    # 最后一个已经确认到达的任务索引
+    expected_from_task_index = previous_task_index
+
     if final_route:
         final_from_index = final_route.get("from_task_index")
 
         if (
-            route_chain_available
-            and final_route.get("status") == "available"
-            and final_from_index == expected_from_task_index
+                route_chain_available
+                and final_route.get("status") == "available"
+                and final_from_index == expected_from_task_index
         ):
             try:
-                final_minutes = float(
-                    final_route.get("duration_minutes")
+                raw_final_minutes = final_route.get(
+                    "duration_minutes"
                 )
+
+                if raw_final_minutes is None:
+                    raise ValueError("最终路线耗时为空")
+
+                final_minutes = float(raw_final_minutes)
 
                 if final_minutes < 0:
                     raise ValueError("最终路线耗时不能为负数")
 
                 final_start_time = current_time
+
                 final_end_time = current_time + timedelta(
                     minutes=final_minutes
                 )
 
                 current_time = final_end_time
+
                 travel_duration_total += final_minutes
 
                 final_travel = {
                     "destination_name": final_route.get(
                         "destination_name"
                     ),
+                    "from_task_index": final_from_index,
                     "start_time": final_start_time.isoformat(),
                     "end_time": final_end_time.isoformat(),
-                    "duration_minutes": round(final_minutes, 1),
+                    "duration_minutes": round(
+                        final_minutes,
+                        1,
+                    ),
                     "status": "available",
                 }
 
             except (TypeError, ValueError):
                 route_chain_available = False
+
                 warnings.append(
-                    "最终目的地路线耗时无效，未计入总耗时"
+                    "最终目的地路线耗时无效，"
+                    "未计入总耗时"
                 )
+
         else:
             route_chain_available = False
+
             warnings.append(
-                "最终目的地路线无法与最后一个任务地点衔接，"
+                "最终目的地路线无法与最后一个有效任务地点衔接，"
                 "未计入总耗时"
             )
 
+    # 没有指定最终目的地时，不自动规划返回起点的路线。
 
     # 6. 汇总总耗时
     total_duration = (
@@ -432,6 +473,7 @@ def calculate_schedule(
         "validation_issues": validation_issues,
         "warnings": list(dict.fromkeys(warnings)),
         "final_travel": final_travel,
+        "route_chain_available": route_chain_available,
     }
 
 

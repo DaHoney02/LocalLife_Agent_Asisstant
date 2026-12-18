@@ -44,6 +44,8 @@ class InformationCheckService:
         start_location: str | None,
         start_time: Any,
         total_budget: Any = None,
+        end_location: str | None = None,
+        end_location_address: str | None = None,
     ) -> dict[str, Any]:
 
         missing_fields: list[str] = []
@@ -59,6 +61,20 @@ class InformationCheckService:
         if not start_location or not str(start_location).strip():
             missing_fields.append("start_location")
             blocking_questions.append("请提供你的出发地点或当前位置附近的地址。")
+
+        # 用户提出了最终目的地意图，但没有给出可定位地址
+        if (
+                end_location
+                and not end_location_address
+                and end_location.strip() in {
+            "回家","回公司","去公司","回宿舍","回学校",}
+        ):
+            missing_fields.append("end_location_address")
+
+            blocking_questions.append(
+                f"你希望最终{end_location}，"
+                "请提供具体地址，才能规划最后一段路线。"
+            )
 
         # 3. 检查计划开始时间
         if not start_time:
@@ -289,30 +305,56 @@ class PlanValidationService:
             previous_task_index = index
 
         # 6. 检查最终目的地
+        # 6. 检查最终目的地
         if end_location:
+
+            if not route_chain_available:
+                blocking_issues.append(
+                    "任务路线链已经中断，"
+                    "无法确认最终目的地路线的真实出发位置"
+                )
+
             if not final_route:
                 blocking_issues.append(
                     "用户指定了最终目的地，但没有生成终点路线"
                 )
+
             elif final_route.get("status") != "available":
                 blocking_issues.append(
                     "用户指定的最终目的地路线不可用"
                 )
+
             elif not expected_order:
                 blocking_issues.append(
                     "没有任务执行顺序，无法确定最终目的地路线起点"
                 )
+
             elif (
-                final_route.get("from_task_index")
-                != expected_order[-1]
+                    final_route.get("from_task_index")
+                    != expected_order[-1]
             ):
                 blocking_issues.append(
                     "最终目的地路线没有从最后一个任务地点出发"
                 )
+
             elif final_route.get("duration_minutes") is None:
                 blocking_issues.append(
                     "最终目的地路线缺少有效交通耗时"
                 )
+
+            else:
+                try:
+                    final_minutes = float(
+                        final_route["duration_minutes"]
+                    )
+
+                    if final_minutes < 0:
+                        raise ValueError
+
+                except (TypeError, ValueError):
+                    blocking_issues.append(
+                        "最终目的地路线交通耗时无效"
+                    )
 
         # 7. 检查预算
         if budget_summary.get("within_budget") is False:
