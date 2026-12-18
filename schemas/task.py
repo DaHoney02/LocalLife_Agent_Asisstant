@@ -107,3 +107,11 @@ class TaskExtractionResult(BaseModel):
         default_factory=list,
         description="其他约束条件"
     )
+    end_location: str | None = Field(
+        default=None,
+        description=(
+            "用户完成所有生活事务后的最终目的地。"
+            "例如回家、去公司、前往某个指定地址。"
+            "用户没有明确指定时必须返回null，不能默认返回起点。"
+        ),
+    )

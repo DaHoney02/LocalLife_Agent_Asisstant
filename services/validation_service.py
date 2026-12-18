@@ -83,6 +83,7 @@ class InformationCheckService:
 class PlanValidationService:
     """最终生活事务计划校验服务。"""
 
+
     def validate(
         self,
         tasks: list[dict[str, Any]],
@@ -90,43 +91,87 @@ class PlanValidationService:
         route_segments: list[dict[str, Any]],
         budget_summary: dict[str, Any],
         existing_warnings: list[str] | None = None,
+        execution_order: list[dict[str, Any]] | None = None,
+        end_location: str | None = None,
+        final_route: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
 
         blocking_issues: list[str] = []
         warnings: list[str] = list(existing_warnings or [])
 
-        # 1. 检查任务是否为空
+        task_indices = list(range(len(tasks)))
+
+        # 1. 检查任务和时间表
         if not tasks:
             blocking_issues.append("当前计划没有可执行的任务")
 
-        # 2. 检查任务是否遗漏
-        scheduled_ids = {
-            item.get("task_id")
+        schedule_indices = [
+            item.get("task_index")
             for item in schedule
-            if item.get("task_id") is not None
-        }
+        ]
 
-        scheduled_titles = {
-            item.get("title")
-            for item in schedule
-            if item.get("title")
-        }
+        if any(index is None for index in schedule_indices):
+            blocking_issues.append(
+                "时间表存在缺少 task_index 的任务，无法可靠核对执行顺序"
+            )
 
-        for task in tasks:
-            task_id = task.get("task_id")
-            title = task.get("title")
+        normalized_schedule_indices = []
 
-            if task_id is not None:
-                matched = task_id in scheduled_ids
-            else:
-                matched = title in scheduled_titles
+        for index in schedule_indices:
+            try:
+                normalized_schedule_indices.append(int(index))
+            except (TypeError, ValueError):
+                normalized_schedule_indices.append(None)
 
-            if not matched:
-                blocking_issues.append(
-                    f"任务「{title or '未命名任务'}」没有生成时间安排"
-                )
+        if len(normalized_schedule_indices) != len(set(
+            index for index in normalized_schedule_indices
+            if index is not None
+        )):
+            blocking_issues.append("时间表存在重复任务索引")
 
-        # 3. 检查时间安排是否合法
+        # 2. 确定预期执行顺序
+        if execution_order:
+            expected_order = []
+
+            for item in execution_order:
+                try:
+                    index = int(item.get("task_index"))
+                except (TypeError, ValueError):
+                    blocking_issues.append(
+                        "执行顺序中存在无效任务索引"
+                    )
+                    continue
+
+                if index not in task_indices:
+                    blocking_issues.append(
+                        f"执行顺序包含不存在的任务索引：{index}"
+                    )
+                    continue
+
+                expected_order.append(index)
+        else:
+            expected_order = task_indices
+
+        if len(expected_order) != len(set(expected_order)):
+            blocking_issues.append("执行顺序存在重复任务")
+
+        if set(expected_order) != set(task_indices):
+            blocking_issues.append(
+                "执行顺序与原始任务集合不一致，存在遗漏或多余任务"
+            )
+
+        actual_order = [
+            index
+            for index in normalized_schedule_indices
+            if index is not None
+        ]
+
+        if actual_order != expected_order:
+            blocking_issues.append(
+                "时间表顺序与最终执行顺序不一致"
+            )
+
+        # 3. 检查时间合法性和任务间时间冲突
         parsed_schedule = []
 
         for item in schedule:
@@ -148,48 +193,34 @@ class PlanValidationService:
 
             parsed_schedule.append((start, end, title))
 
-        # 4. 检查时间冲突
-        parsed_schedule.sort(key=lambda item: item[0])
+        # 按执行顺序检查相邻任务，不能通过排序掩盖顺序错误
+        for index in range(1, len(parsed_schedule)):
+            previous_start, previous_end, previous_title = (
+                parsed_schedule[index - 1]
+            )
+            current_start, current_end, current_title = (
+                parsed_schedule[index]
+            )
 
-        # 记录当前所有任务中结束时间最晚的任务。
-        # 这样可以避免较长任务与后续任务发生重叠时漏检。
-        latest_end = None
-        latest_title = None
-
-        for start, end, title in parsed_schedule:
-
-            if latest_end is not None and start < latest_end:
+            if current_start < previous_end:
                 blocking_issues.append(
-                    f"任务「{title}」与任务「{latest_title}」"
-                    "存在时间重叠"
+                    f"任务「{current_title}」与前序任务"
+                    f"「{previous_title}」存在时间重叠"
                 )
 
-            if latest_end is None or end > latest_end:
-                latest_end = end
-                latest_title = title
-
-        # 5. 检查截止时间
-        task_by_id = {
-            task.get("task_id"): task
-            for task in tasks
-            if task.get("task_id") is not None
-        }
-
-        task_by_title = {
-            task.get("title"): task
-            for task in tasks
-            if task.get("title")
+        # 4. 检查任务截止时间
+        task_by_index = {
+            index: task
+            for index, task in enumerate(tasks)
         }
 
         for item in schedule:
-            task = None
-            task_id = item.get("task_id")
+            try:
+                index = int(item.get("task_index"))
+            except (TypeError, ValueError):
+                continue
 
-            if task_id is not None:
-                task = task_by_id.get(task_id)
-
-            if task is None:
-                task = task_by_title.get(item.get("title"))
+            task = task_by_index.get(index)
 
             if task is None:
                 continue
@@ -202,30 +233,85 @@ class PlanValidationService:
                     f"任务「{item.get('title')}」预计完成时间超过截止时间"
                 )
 
-        # 6. 按任务索引检查路线完整性
-        route_by_task_index = {
+        # 5. 检查任务路线连续性
+        task_routes = {
             route.get("task_index"): route
             for route in route_segments
-            if route.get("task_index") is not None
+            if (
+                route.get("task_index") is not None
+                and route.get("segment_type") != "final_destination"
+            )
         }
 
-        if tasks and not route_segments:
-            warnings.append("当前没有可用的路线规划信息")
+        previous_task_index = None
+        route_chain_available = True
 
-        for index, task in enumerate(tasks):
+        for index in expected_order:
+            task = task_by_index.get(index, {})
             title = task.get("title", f"任务{index + 1}")
-            route = route_by_task_index.get(index)
+            route = task_routes.get(index)
 
             if route is None:
                 warnings.append(
                     f"任务「{title}」没有匹配到路线信息"
                 )
+                route_chain_available = False
+                continue
+
+            if route.get("status", "available") != "available":
+                warnings.append(
+                    f"任务「{title}」的路线不可用"
+                )
+                route_chain_available = False
+                continue
+
+            if not route_chain_available:
+                warnings.append(
+                    f"任务「{title}」之前的路线链已中断，"
+                    "无法确认当前路线的真实出发位置"
+                )
+                continue
+
+            if route.get("from_task_index") != previous_task_index:
+                blocking_issues.append(
+                    f"任务「{title}」的路线起点与执行顺序不一致"
+                )
+                route_chain_available = False
                 continue
 
             if route.get("duration_minutes") is None:
                 warnings.append(
-                    f"任务「{title}」已匹配地点，"
-                    "但没有获取到有效交通耗时"
+                    f"任务「{title}」的路线缺少有效交通耗时"
+                )
+                route_chain_available = False
+                continue
+
+            previous_task_index = index
+
+        # 6. 检查最终目的地
+        if end_location:
+            if not final_route:
+                blocking_issues.append(
+                    "用户指定了最终目的地，但没有生成终点路线"
+                )
+            elif final_route.get("status") != "available":
+                blocking_issues.append(
+                    "用户指定的最终目的地路线不可用"
+                )
+            elif not expected_order:
+                blocking_issues.append(
+                    "没有任务执行顺序，无法确定最终目的地路线起点"
+                )
+            elif (
+                final_route.get("from_task_index")
+                != expected_order[-1]
+            ):
+                blocking_issues.append(
+                    "最终目的地路线没有从最后一个任务地点出发"
+                )
+            elif final_route.get("duration_minutes") is None:
+                blocking_issues.append(
+                    "最终目的地路线缺少有效交通耗时"
                 )
 
         # 7. 检查预算
@@ -233,10 +319,14 @@ class PlanValidationService:
             warnings.append("已知费用合计超过用户设定的预算")
 
         if budget_summary.get("has_unknown_cost"):
-            warnings.append("部分任务或交通费用未知，预算结果仅供参考")
+            warnings.append(
+                "部分任务或交通费用未知，预算结果仅供参考"
+            )
 
         return {
             "is_valid": len(blocking_issues) == 0,
-            "blocking_issues": blocking_issues,
+            "blocking_issues": list(dict.fromkeys(blocking_issues)),
             "warnings": list(dict.fromkeys(warnings)),
+            "route_chain_available": route_chain_available,
         }
+

@@ -134,6 +134,12 @@ class FinalPlan(BaseModel):
         default_factory=lambda: PlanValidation(is_valid=False)
     )
 
+    end_location: str | None = None
+
+    final_route: dict[str, Any] | None = None
+
+    final_travel: dict[str, Any] | None = None
+
 
 
 

@@ -19,6 +19,9 @@ def create_finalize_plan_node():
         tasks = state.get("tasks", [])
         route_segments = state.get("route_segments", [])
         place_candidates = state.get("place_candidates", [])
+        execution_order = state.get("execution_order", [])
+        end_location = state.get("end_location")
+        final_route = state.get("final_route")
 
         start_time = state.get("start_time")
         total_budget = state.get("total_budget")
@@ -35,6 +38,10 @@ def create_finalize_plan_node():
         schedule_result = {
             "schedule": [],
             "total_duration": 0,
+            "task_duration_total": 0,
+            "travel_duration_total": 0,
+            "final_travel": None,
+            "route_chain_available": True,
             "validation_issues": [],
             "warnings": [],
         }
@@ -48,6 +55,7 @@ def create_finalize_plan_node():
                     start_time=start_time,
                     preserve_order=True,
                     route_segments=route_segments,
+                    execution_order=execution_order
                 )
             except (TypeError, ValueError, OverflowError) as exc:
                 errors.append(f"时间安排生成失败：{exc}")
@@ -69,18 +77,12 @@ def create_finalize_plan_node():
         warnings = list(upstream_warnings)
 
         warnings.extend(upstream_errors)
-
         warnings.extend(schedule_result.get("warnings", []))
         warnings.extend(schedule_result.get("validation_issues", []))
         warnings.extend(errors)
 
         warnings = list(dict.fromkeys(warnings))
 
-        warnings.extend(schedule_result.get("warnings", []))
-        warnings.extend(schedule_result.get("validation_issues", []))
-        warnings.extend(errors)
-
-        warnings = list(dict.fromkeys(warnings))
 
         # 4. 执行计划校验
         validation_result = validation_service.validate(
@@ -89,6 +91,9 @@ def create_finalize_plan_node():
             route_segments=route_segments,
             budget_summary=budget_summary,
             existing_warnings=warnings,
+            execution_order=execution_order,
+            end_location=end_location,
+            final_route=final_route,
         )
 
         # 检查是否存在没有匹配地点的任务
@@ -111,14 +116,15 @@ def create_finalize_plan_node():
 
         # 检查上游业务是否发生失败
         upstream_failed = (
-                upstream_status in {
-            "failed",
-            "places_not_found",
-            "route_unavailable",
-        }
-                or bool(upstream_errors)
-                or bool(errors)
-                or bool(missing_place_tasks)
+            upstream_status in {
+                "failed",
+                "places_not_found",
+                "route_unavailable",
+            }
+            or bool(upstream_errors)
+            or bool(errors)
+            or bool(missing_place_tasks)
+            or not schedule_result.get("route_chain_available",True)
         )
 
         warnings = list(dict.fromkeys(warnings))
@@ -148,6 +154,9 @@ def create_finalize_plan_node():
             "validation_issues": validation_result["blocking_issues"],
             "warnings": validation_result["warnings"],
             "validation": validation_result,
+            "end_location": end_location,
+            "final_route": final_route,
+            "final_travel": schedule_result.get("final_travel"),
         }
 
         # 6. Pydantic 统一校验
@@ -159,6 +168,8 @@ def create_finalize_plan_node():
         # 只有业务流程和最终校验均正常，才能标记为可用计划
         plan_ready = (
                 validation_result["is_valid"]
+                and schedule_result.get("route_chain_available", True)
+                and validation_result.get("route_chain_available", True)
                 and not upstream_failed
         )
 

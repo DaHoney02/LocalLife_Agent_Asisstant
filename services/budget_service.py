@@ -2,7 +2,6 @@
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
-
 def _to_decimal(value: Any) -> Decimal | None:
     """将费用转换为 Decimal；无效或未知费用返回 None。"""
     if value is None or value == "":
@@ -17,7 +16,6 @@ def _to_decimal(value: Any) -> Decimal | None:
         return None
 
     return amount
-
 
 class BudgetService:
     """生活事务预算汇总服务。"""
@@ -47,10 +45,23 @@ class BudgetService:
 
             task_cost += amount
 
+
         # 2. 汇总路线费用
         for segment in route_segments:
-            # 优先使用已经选定的交通方案费用
-            selected_option = segment.get("selected_option") or {}
+            route_status = segment.get("status", "available")
+
+            # 不可用路线不能计入交通费用
+            if route_status != "available":
+                unknown_transport_cost_count += 1
+                continue
+
+            # 只统计最终选定的交通方案
+            selected_option = segment.get("selected_option")
+
+            if not selected_option:
+                unknown_transport_cost_count += 1
+                continue
+
             amount = _to_decimal(
                 selected_option.get("cost")
             )

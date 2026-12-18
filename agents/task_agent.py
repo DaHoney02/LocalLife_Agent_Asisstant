@@ -62,6 +62,10 @@ class TaskExtractionAgent:
 10.不得虚构用户的位置、预算、时间和费用
 11.total_budget表示用户对整组任务设置的总预算
 12.additional_constraints保存用户提出的其他要求
+13. end_location表示所有生活事务完成后的最终目的地。
+14. 只有用户明确提出回家、去公司或前往某个地点时才填写。
+15. 用户没有指定最终目的地时必须返回null。
+16. 不得将start_location自动复制为end_location。
 
 三、任务拆解示例
 下班后先买菜，再取快递，最后去药店买药。
@@ -267,6 +271,7 @@ def extract_tasks_node(
             "needs_clarification": False,
             "status": "tasks_extracted",
             "preserve_task_order": result.preserve_task_order,
+            "end_location": result.end_location,
         }
 
     except Exception as exc:

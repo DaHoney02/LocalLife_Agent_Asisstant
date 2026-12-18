@@ -12,6 +12,10 @@ class PublicState(TypedDict):
     tasks: NotRequired[list[dict[str, Any]]]
     # 起始位置
     start_location: NotRequired[str | None]
+    # 用户指定的最终目的地
+    end_location: NotRequired[str | None]
+    # 最终目的地路线
+    final_route: NotRequired[dict[str, Any] | None]
     # 开始时间
     start_time: NotRequired[str | None]
     # 总预算
