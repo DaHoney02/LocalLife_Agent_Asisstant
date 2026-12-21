@@ -33,8 +33,11 @@ def route_after_extraction(state: PublicState) -> str:
     if status=="general_chat":
         return END
 
-    if status in {"confirm_pending", "plan_cancelled", "plan_confirmed", "edit_requested"}:
+    if status in {"confirm_pending", "plan_cancelled", "plan_confirmed"}:
         return END
+
+    if status=="edit_requested":
+        return  "check_information"
 
     if state.get("awaiting_confirmation"):
         return END

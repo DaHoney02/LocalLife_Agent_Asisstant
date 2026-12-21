@@ -171,6 +171,8 @@ def create_response_node(llm: BaseChatModel):
 
             "budget": budget_payload,
             "validation": validation_payload,
+            "plan_version": final_plan.get("plan_version", 1),
+            "plan_diff": final_plan.get("plan_diff", {}),
         }
 
     async def response_node(state: dict[str, Any]) -> dict[str, Any]:
@@ -210,6 +212,7 @@ def create_response_node(llm: BaseChatModel):
         13. 如果 route_chain_available 为 false，
             必须指出路线链不完整。
         14. 不得把未知费用描述为零费用。
+        15. 如果 plan_diff 非空，先用简短项目符号总结修改前后变化，并说明这是第几版。
 
         结构化计划：
         {response_payload}

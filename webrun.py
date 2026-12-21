@@ -8,7 +8,9 @@ from langchain_core._api.beta_decorator import LangChainBetaWarning
 
 from graph.graph import init_app
 from utils.helper import save_chat_history, get_thread_id
+from database.repository import PlanRepository
 import logging
+from pathlib import Path
 
 logging.basicConfig(
     level=logging.INFO,
@@ -163,9 +165,24 @@ def clear_input():
 
 def start_gradio():
 
-    with gr.Blocks() as demo:
+    css_path = Path(__file__).with_name("styles.css")
+    css = css_path.read_text(encoding="utf-8") if css_path.exists() else ""
 
-        gr.Markdown("# 基于 LangGraph 的本地生活规划助手")
+    with gr.Blocks(css=css, title="LocalLife · 城市生活手账", theme=gr.themes.Soft()) as demo:
+
+        gr.Markdown(
+            "<header class='topbar'><div class='brand-mark'>☀️ 🏡</div>"
+            "<div class='brand-name'>LocalLife <span>城市生活手账</span></div>"
+            "<nav>🌿 开始规划　　📒 我的计划</nav></header>",
+            elem_classes=["site-header"],
+        )
+        gr.Markdown(
+            "<section class='welcome'><div class='welcome-copy'>"
+            "<div class='eyebrow'>CITY LIFE JOURNAL · 今日灵感</div>"
+            "<h1>今天去哪里玩？</h1><p>把想做的事告诉我，一起安排轻松的一天。</p>"
+            "<div class='welcome-stickers'>✦　☁️　🌼</div></div>"
+            "<div class='welcome-art' aria-hidden='true'>🌳　🏠　🌳<br>☁️　🛤️　🌷</div></section>"
+        )
 
         # 4. 创建 Gradio 会话状态
         session_id = gr.State(value=None)
@@ -182,12 +199,23 @@ def start_gradio():
             outputs=session_id,
         )
 
-        with gr.Row(equal_height=True) as chat_interface:
+        gr.Markdown("### ✨ 选一个灵感，或直接写下你的计划")
+        with gr.Row(elem_classes=["scene-row"]):
+            scene_buttons = [
+                gr.Button("☕ 咖啡美食", elem_classes=["scene-card", "peach"]),
+                gr.Button("🌿 户外漫游", elem_classes=["scene-card", "green"]),
+                gr.Button("🛍️ 逛街购物", elem_classes=["scene-card", "yellow"]),
+                gr.Button("🎨 展览活动", elem_classes=["scene-card", "purple"]),
+                gr.Button("👨‍👩‍👧 亲子活动", elem_classes=["scene-card", "blue"]),
+                gr.Button("🎈 朋友聚会", elem_classes=["scene-card", "pink"]),
+            ]
+
+        with gr.Row(equal_height=True, elem_classes=["main-layout"]) as chat_interface:
 
             chat_interface.elem_classes = ["full-height"]
 
             # 左侧 Debug 信息
-            with gr.Column(scale=1):
+            with gr.Column(scale=1, elem_classes=["side-panel", "paper-card"]):
 
                 debug_info = gr.Textbox(
                     label="Debug Info",
@@ -197,7 +225,7 @@ def start_gradio():
                 )
 
             # 右侧聊天区域
-            with gr.Column(scale=3):
+            with gr.Column(scale=3, elem_classes=["chat-panel", "paper-card"]):
 
                 chatbot = gr.Chatbot(
                     label="User-AI Chat",
@@ -207,17 +235,19 @@ def start_gradio():
 
                 user_input = gr.Textbox(
                     label="Your message",
-                    placeholder="Type your message here",
+                    placeholder="说说你想去哪里……",
                     lines=3,
                     max_lines=5,
                     show_label=False,
                     elem_id="user-input",
                 )
 
-                submit_click = gr.Button("Send")
+                submit_click = gr.Button("🌱 开始规划", elem_classes=["primary-button"])
                 with gr.Row():
-                    confirm_button = gr.Button("确认计划")
-                    cancel_button = gr.Button("取消计划")
+                    confirm_button = gr.Button("✓ 确认计划", elem_classes=["confirm-button"])
+                    cancel_button = gr.Button("× 取消计划", elem_classes=["cancel-button"])
+                    history_button = gr.Button("📒 我的计划", elem_classes=["history-button"])
+                saved_plans = gr.JSON(label="本会话历史计划")
 
         # 6. 统一定义事件绑定
         def submit_action():
@@ -267,6 +297,24 @@ def start_gradio():
         ).then(*submit_action()).then(
             clear_input, inputs=None, outputs=user_input,
         )
+
+        history_button.click(
+            lambda current_session_id: PlanRepository().list_for_session(
+                current_session_id
+            ),
+            inputs=session_id,
+            outputs=saved_plans,
+        )
+        scene_prompts = {
+            "☕ 咖啡美食": "帮我安排一次咖啡美食探索，",
+            "🌿 户外漫游": "帮我规划一次户外漫游，",
+            "🛍️ 逛街购物": "帮我安排逛街购物，",
+            "🎨 展览活动": "帮我找展览或文化活动，",
+            "👨‍👩‍👧 亲子活动": "帮我安排亲子活动，",
+            "🎈 朋友聚会": "帮我规划朋友聚会，",
+        }
+        for button, prompt in zip(scene_buttons, scene_prompts.values()):
+            button.click(lambda value=prompt: value, outputs=user_input)
 
     demo.launch()
 

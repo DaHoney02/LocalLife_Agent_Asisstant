@@ -130,6 +130,17 @@ def create_finalize_plan_node():
         warnings = list(dict.fromkeys(warnings))
 
         # 5. 组装最终数据
+        previous_plan = state.get("previous_plan") or {}
+        plan_version = int(state.get("plan_version", 0) or 0) + 1
+        plan_diff = _build_plan_diff(previous_plan, {
+            "tasks": tasks,
+            "start_location": state.get("start_location"),
+            "start_time": start_time,
+            "end_location": end_location,
+            "total_budget": (budget_summary or {}).get("total_budget"),
+            "place_candidates": place_candidates,
+            "route_segments": route_segments,
+        }) if previous_plan else {}
         final_plan_data = {
             "summary": "本地生活事务计划",
             "start_location": state.get("start_location"),
@@ -157,6 +168,8 @@ def create_finalize_plan_node():
             "end_location": end_location,
             "final_route": final_route,
             "final_travel": schedule_result.get("final_travel"),
+            "plan_version": plan_version,
+            "plan_diff": plan_diff,
         }
 
         # 6. Pydantic 统一校验
@@ -172,6 +185,19 @@ def create_finalize_plan_node():
                 and validation_result.get("route_chain_available", True)
                 and not upstream_failed
         )
+
+        # A failed edit returns the previous valid version to the conversation.
+        if previous_plan and not plan_ready:
+            return {
+                "final_plan": previous_plan,
+                "awaiting_confirmation": True,
+                "status": "awaiting_confirmation",
+                "errors": upstream_errors + errors,
+                "messages": [{
+                    "role": "assistant",
+                    "content": "本次修改未能通过校验，原计划已保留。请调整修改要求后重试，或确认原计划。",
+                }],
+            }
 
         return {
             "schedule": schedule,
@@ -190,6 +216,32 @@ def create_finalize_plan_node():
                 if plan_ready
                 else "plan_needs_review"
             ),
+            "plan_version": plan_version,
+            "plan_diff": plan_diff,
         }
 
     return finalize_plan_node
+
+
+def _build_plan_diff(previous: dict, current: dict) -> dict[str, list[dict]]:
+    """Create a compact field diff for the user's second confirmation."""
+    diff = {"added": [], "removed": [], "modified": [], "unchanged": []}
+    fields = (
+        "start_location", "start_time", "end_location", "total_budget",
+        "tasks", "place_candidates", "route_segments",
+    )
+    for field in fields:
+        old = (
+            (previous.get("budget_summary") or {}).get("total_budget")
+            if field == "total_budget" else previous.get(field)
+        )
+        new = current.get(field)
+        if old == new:
+            diff["unchanged"].append({"field": field, "value": new})
+        elif old is None:
+            diff["added"].append({"field": field, "value": new})
+        elif new is None:
+            diff["removed"].append({"field": field, "value": old})
+        else:
+            diff["modified"].append({"field": field, "before": old, "after": new})
+    return diff

@@ -125,3 +125,32 @@ class TaskExtractionResult(BaseModel):
             "不得虚构、推测或从其他用户信息中猜测地址。"
         ),
     )
+
+
+class PlanEditIntent(BaseModel):
+    """计划修改意图。"""
+
+    action: Literal[
+        "modify",
+        "replan",
+        "cancel",
+        "confirm",
+        "unknown",
+    ]
+
+    target: Literal[
+        "tasks",
+        "start_time",
+        "start_location",
+        "end_location",
+        "budget",
+        "transport",
+        "constraints",
+        "all",
+        "unknown",
+    ] = "unknown"
+
+    instruction: str = Field(
+        default="",
+        max_length=1000,
+    )

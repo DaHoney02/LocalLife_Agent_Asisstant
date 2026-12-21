@@ -1,0 +1,67 @@
+:root{--cream:#FFF5E8;--paper:#FFFCF6;--paper2:#F7F0E5;--green:#8EAF7B;--pink:#F2B5A7;--yellow:#F5D58B;--blue:#A8CDE0;--purple:#C7B9D9;--ink:#554B43;--muted:#95877C;--shadow:0 5px 18px rgba(117,92,65,.09);--hand:'LXGW WenKai','KaiTi',serif;--number:'Nunito',sans-serif}
+body,.gradio-container{background:var(--cream)!important;color:var(--ink)!important;font-family:var(--hand)!important}
+.gradio-container{max-width:1280px!important;margin:auto!important;padding:18px 26px 40px!important}
+h1,h2,h3{color:var(--ink)!important;font-family:var(--hand)!important}
+.site-header{margin-bottom:18px}.topbar{display:flex;align-items:center;gap:12px;padding:10px 18px;background:rgba(255,252,246,.85);border:1px solid #eadfce;border-radius:20px;box-shadow:var(--shadow)}.brand-mark{font-size:28px}.brand-name{font-size:22px;font-weight:700}.brand-name span{font-size:13px;color:var(--muted);margin-left:8px}.topbar nav{margin-left:auto;color:#718b62;font-size:15px}
+.welcome{position:relative;overflow:hidden;display:flex;justify-content:space-between;align-items:center;min-height:188px;padding:30px 42px;margin:18px 0;background:linear-gradient(115deg,#f8edda,#fff7e9 60%,#e8f1df);border:1px solid #ebddc8;border-radius:28px;box-shadow:var(--shadow)}.welcome h1{font-size:42px!important;margin:8px 0}.welcome p{font-size:17px;color:#796d62}.eyebrow{font:700 11px var(--number);letter-spacing:2px;color:#8b9d70}.welcome-stickers{color:#d69c65;font-size:20px}.welcome-art{font-size:35px;line-height:1.7;transform:rotate(-4deg);padding:16px 28px;background:rgba(255,252,246,.46);border-radius:48%}
+.scene-row{gap:12px;margin:4px 0 18px}.scene-card button,button.scene-card{min-height:70px!important;border:1px solid #eadfce!important;border-radius:20px!important;box-shadow:var(--shadow)!important;font-size:16px!important;transition:transform .2s,box-shadow .2s!important}.scene-card:hover{transform:translateY(-3px)}.peach{background:#fff0e9!important}.green{background:#edf4e7!important}.yellow{background:#fff6dc!important}.purple{background:#f2eef8!important}.blue{background:#edf6fa!important}.pink{background:#fbecef!important}
+.paper-card{background:var(--paper)!important;border:1px solid #eadfce!important;border-radius:22px!important;box-shadow:var(--shadow)!important;padding:14px!important}.main-layout{align-items:stretch}.side-panel{min-width:240px}.chat-panel{min-width:0}.side-panel textarea,.side-panel input{border-radius:16px!important;background:#fffefa!important}.chat-panel #chatbot{border:0!important;background:transparent!important}.chat-panel #user-input textarea{border:1px solid #d9cbb9!important;border-radius:19px!important;background:#fffefa!important;padding:15px!important;font-family:var(--hand)!important}.primary-button,.confirm-button,.cancel-button,.history-button{border:0!important;border-radius:16px!important;min-height:44px!important;font-weight:700!important;transition:transform .15s,filter .15s!important}.primary-button,.confirm-button{background:var(--green)!important;color:#fff!important}.cancel-button{background:var(--pink)!important;color:#704b43!important}.history-button{background:var(--blue)!important;color:#3e5968!important}.primary-button:hover,.confirm-button:hover,.cancel-button:hover,.history-button:hover{transform:scale(1.02);filter:saturate(1.08)}
+button{font-family:var(--hand)!important}.label-wrap span,.prose{color:var(--ink)!important}.message{animation:paper-in .22s ease-out}.chatbot .message.user,.message.user{background:#edf4e7!important;border-radius:18px!important}.chatbot .message.bot,.message.bot{background:var(--paper)!important;border:1px solid #eee2d3!important;border-radius:18px!important}.history-button{margin-top:6px}#saved-plans{border-radius:18px!important}
+@keyframes paper-in{from{opacity:.65;transform:translateY(4px)}to{opacity:1;transform:translateY(0)}}
+@media(max-width:760px){.gradio-container{padding:10px!important}.topbar{flex-wrap:wrap}.topbar nav{width:100%;margin:4px 0}.welcome{padding:24px;min-height:155px}.welcome h1{font-size:32px!important}.welcome-art{font-size:23px;padding:8px}.scene-row{flex-wrap:wrap}.scene-card{min-width:42%!important}.main-layout{flex-direction:column}.side-panel{order:2}.chat-panel{order:1}}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;transition-duration:.01ms!important;scroll-behavior:auto!important}}
+
+/* Override Gradio theme tokens as well as component surfaces, including dark-mode defaults. */
+:root,.gradio-container{--body-background-fill:#FFF5E8!important;--background-fill-primary:#FFFCF6!important;--background-fill-secondary:#F7F0E5!important;--block-background-fill:#FFFCF6!important;--block-label-background-fill:#FFFCF6!important;--input-background-fill:#FFFEFA!important;--input-background-fill-hover:#FFFFFF!important;--input-border-color:#D9CBB9!important;--body-text-color:#554B43!important;--body-text-color-subdued:#796D62!important;--block-label-text-color:#554B43!important;--input-text-color:#554B43!important;--button-secondary-background-fill:#F7F0E5!important;--button-secondary-text-color:#554B43!important;color:#554B43!important}
+.gradio-container,.gradio-container main,.gradio-container .main,.gradio-container .wrap,.gradio-container .block,.gradio-container .form,.gradio-container .panel,.gradio-container .contain,.gradio-container .gap{background-color:transparent!important;color:#554B43!important}
+.gradio-container input,.gradio-container textarea,.gradio-container select,.gradio-container [contenteditable="true"],.gradio-container pre,.gradio-container code{background:#FFFEFA!important;color:#554B43!important;border-color:#D9CBB9!important;caret-color:#554B43!important;-webkit-text-fill-color:#554B43!important}
+.gradio-container input::placeholder,.gradio-container textarea::placeholder{color:#95877C!important;-webkit-text-fill-color:#95877C!important;opacity:1!important}
+.gradio-container label,.gradio-container label span,.gradio-container .wrap span,.gradio-container .markdown-text,.gradio-container .prose,.gradio-container p,.gradio-container li,.gradio-container h1,.gradio-container h2,.gradio-container h3{color:#554B43!important}
+.gradio-container [data-testid=" chatbot"]{background:transparent!important}
+.gradio-container [data-testid="user"]{background:#EDF4E7!important;color:#554B43!important;border:1px solid #DCE8D3!important}
+.gradio-container [data-testid="bot"]{background:#FFFCF6!important;color:#554B43!important;border:1px solid #EEE2D3!important}
+.gradio-container button{color:#554B43!important}
+.gradio-container button.primary-button,.gradio-container button.confirm-button{color:#FFFFFF!important}
+.gradio-container #debug-info textarea{background:#FFFEFA!important;color:#554B43!important}
+.gradio-container #user-input textarea{background:#FFFEFA!important;color:#554B43!important;font-size:16px!important}
+
+/* Force a warm canvas even when Gradio/browser selects its dark theme. */
+html,body,body.dark,#root,.gradio-container,.gradio-container.dark,
+.gradio-container .gradio-app,.gradio-container .main,.gradio-container main{
+  background:#FFF5E8!important;background-color:#FFF5E8!important;color:#554B43!important;
+  --body-background-fill:#FFF5E8!important;--background-fill-primary:#FFFCF6!important;
+  --background-fill-secondary:#F7F0E5!important;--block-background-fill:#FFFCF6!important;
+  --input-background-fill:#FFFEFA!important;--body-text-color:#554B43!important;
+  --block-label-text-color:#554B43!important;--input-text-color:#554B43!important;
+}
+.gradio-container [data-testid="block-label"],
+.gradio-container #debug-info label,
+.gradio-container #user-input label,
+.gradio-container label span{
+  color:#554B43!important;background:transparent!important;
+}
+.gradio-container #debug-info textarea,.gradio-container #user-input textarea{
+  background:#FFFEFA!important;color:#554B43!important;
+  border:1.5px solid #CDBBA4!important;box-shadow:inset 0 0 0 3px #F8F0E4!important;
+}
+
+/* Storybook notebook details: ink outlines, stitched routes and paper tape. */
+.welcome,.paper-card,.scene-card button{
+  border:1.5px solid #D9C8B2!important;position:relative;
+}
+.welcome:after{
+  content:"";position:absolute;inset:10px;border:1px dashed rgba(139,112,82,.32);
+  border-radius:22px;pointer-events:none;
+}
+.welcome-copy,.welcome-art{z-index:1}
+.welcome-art{outline:2px dashed rgba(142,175,123,.58);outline-offset:5px}
+.scene-card button:before{
+  content:"";position:absolute;left:14px;top:9px;width:30px;height:7px;
+  background:rgba(245,213,139,.62);transform:rotate(-8deg);border-radius:2px;
+}
+.paper-card{background-image:repeating-linear-gradient(0deg,transparent 0,transparent 31px,rgba(195,174,149,.10) 32px)!important}
+.chat-panel #chatbot{background-color:rgba(247,240,229,.72)!important;border:1px dashed #CDBBA4!important;border-radius:18px!important}
+.chat-panel #user-input textarea:focus,.side-panel textarea:focus{border-color:#8EAF7B!important;box-shadow:0 0 0 3px rgba(142,175,123,.22)!important}
+.gradio-container button.primary-button,.gradio-container button.confirm-button{background:#8EAF7B!important;color:#fff!important}
+.gradio-container button.cancel-button{background:#F2B5A7!important;color:#554B43!important}
+.gradio-container button.history-button{background:#A8CDE0!important;color:#3E5968!important}

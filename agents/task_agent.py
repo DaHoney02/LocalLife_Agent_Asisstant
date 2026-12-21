@@ -1,13 +1,38 @@
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import SystemMessage, HumanMessage, AIMessage
+from pydantic import BaseModel, Field
 
 from schemas.task import TaskExtractionResult
 from services.validation_service import InformationCheckService
 from utils.token_tracker import log_token_usage
 
+class PlanEditIntent(BaseModel):
+    """用户对待确认计划的操作意图。"""
+
+    action: Literal["modify", "replan", "unknown"] = Field(
+        description="操作类型：修改部分计划、重新规划整份计划或无法判断"
+    )
+
+    target: Literal[
+        "tasks",
+        "start_time",
+        "start_location",
+        "end_location",
+        "budget",
+        "constraints",
+        "all",
+        "unknown",
+    ] = Field(
+        description="本轮修改涉及的计划字段"
+    )
+
+    instruction: str = Field(
+        default="",
+        description="保留用户本轮提出的具体修改要求"
+    )
 
 class TaskExtractionAgent:
     """
@@ -25,6 +50,13 @@ class TaskExtractionAgent:
         #使用模型的with_structured_output结构化输出能力
         self.structured_llm=llm.with_structured_output(
             TaskExtractionResult,
+            method="function_calling",
+            include_raw=True
+        )
+
+        # 计划修改意图识别模型
+        self.edit_intent_llm=llm.with_structured_output(
+            PlanEditIntent,
             method="function_calling",
             include_raw=True
         )
@@ -136,6 +168,93 @@ class TaskExtractionAgent:
    优先保证用户原始意图不被改变。
 """
 
+    def classify_edit(
+            self,
+            user_request: str,
+    ) -> PlanEditIntent:
+        """识别用户对当前待确认计划的操作意图。"""
+
+        if not user_request or not user_request.strip():
+            raise ValueError("修改内容不能为空")
+
+        messages = [
+            SystemMessage(
+                content="""
+    你是本地生活计划修改意图识别器。
+
+    你的任务是识别用户对当前待确认计划的操作。
+
+    一、action 类型
+
+    1. modify：
+    用户希望修改当前计划中的部分内容。
+
+    2. replan：
+    用户明确要求重新生成整份计划。
+
+    3. unknown：
+    无法判断用户是否在修改计划。
+
+    二、target 类型
+
+    1. tasks：增加、删除或修改生活事务。
+    2. start_time：修改出发时间。
+    3. start_location：修改出发地点。
+    4. end_location：修改最终目的地。
+    5. budget：修改预算。
+    6. constraints：修改其他约束。
+    7. all：重新规划整份计划。
+    8. unknown：无法确定修改对象。
+
+    三、识别规则
+
+    - “预算改成300元”属于 modify，target=budget。
+    - “把出发时间改成下午三点”属于 modify，target=start_time。
+    - “不去药店了”属于 modify，target=tasks。
+    - “增加一个咖啡店”属于 modify，target=tasks。
+    - “重新规划一份计划”属于 replan，target=all。
+    - “确认计划”不属于修改，应返回 unknown。
+    - “取消计划”不属于修改，应返回 unknown。
+
+    四、要求
+
+    1. 不要自行增加用户没有提出的修改。
+    2. instruction 必须保留用户原始修改要求。
+    3. 不确定时返回 unknown。
+    4. 严格按照结构化数据格式输出。
+    """
+            ),
+            HumanMessage(content=user_request),
+        ]
+
+        result = self.edit_intent_llm.invoke(messages)
+
+        raw_response = result.get("raw")
+
+        if raw_response is not None:
+            log_token_usage(
+                node_name="classify_edit",
+                model_name=(
+                        getattr(self.llm, "model_name", None)
+                        or getattr(self.llm, "model", "unknown")
+                ),
+                response=raw_response,
+            )
+        if result.get("parsing_error") is not None:
+            raise ValueError("修改意图识别失败")
+
+        parsed = result.get("parsed")
+
+        if parsed is None:
+            raise ValueError("没有识别出有效的修改意图")
+
+        if not isinstance(parsed, PlanEditIntent):
+            parsed = PlanEditIntent.model_validate(parsed)
+
+        return parsed
+
+
+
     def extract(self,user_request:str,conversation_context:str |None=None)->TaskExtractionResult:
         """将自然语言转换为结构化生活任务"""
         if not user_request or not user_request.strip():
@@ -202,6 +321,41 @@ class TaskExtractionAgent:
         return parsed_result
 
 
+import json
+
+
+def build_plan_edit_context(state: dict[str, Any]) -> str:
+    """构建当前计划上下文，避免修改时丢失原有任务和约束。"""
+
+    current_plan = {
+        "tasks": state.get("tasks", []),
+        "start_location": state.get("start_location"),
+        "start_time": state.get("start_time"),
+        "total_budget": state.get("total_budget"),
+        "constraints": state.get("constraints", []),
+        "preserve_task_order": state.get(
+            "preserve_task_order", True
+        ),
+        "end_location": state.get("end_location"),
+        "end_location_address": state.get(
+            "end_location_address"
+        ),
+    }
+
+    return (
+        "以下是用户当前待修改的完整计划信息。\n"
+        "请以此为基础执行用户本轮修改。\n"
+        "没有明确要求修改的字段必须保留。\n"
+        "如果用户只修改预算，不得删除原有任务。\n"
+        "如果用户只修改时间，不得改变原有地点。\n"
+        "如果用户增加或删除任务，必须保留其他任务。\n\n"
+        + json.dumps(
+            current_plan,
+            ensure_ascii=False,
+            default=str,
+        )
+    )
+
 def extract_tasks_node(
     state: dict[str, Any],
     agent: TaskExtractionAgent
@@ -240,90 +394,183 @@ def extract_tasks_node(
     # Handle confirmation actions before another extraction/API round trip.
     action = user_request.strip().lower()
     was_awaiting_confirmation = state.get("awaiting_confirmation", False)
+    previous_plan = state.get("final_plan") if was_awaiting_confirmation else None
+
     if was_awaiting_confirmation:
+        # 1.用户确认计划
         if action in {"确认", "确认计划", "保存", "同意", "confirm"}:
-            from database.repository import PlanRepository
+            from database.repository import  PlanRepository
             try:
-                plan_id = PlanRepository().save(
-                    state.get("final_plan", {}),
-                    state.get("session_id", "unknown"),
+                plan_id=PlanRepository().save(
+                    state.get("final_plan",{}),
+                    state.get("session_id", ""),
+                    confirmed=True,
+                    parent_plan_id=state.get("base_saved_plan_id"),
+                    edit_reason=state.get("pending_edit"),
                 )
-            except Exception as exc:
+            except Exception:
                 return {
-                    "status": "awaiting_confirmation",
-                    "awaiting_confirmation": True,
-                    "errors": [f"计划保存失败：{exc}"],
-                    "messages": [AIMessage(content=f"计划保存失败，请稍后重试：{exc}")],
+                    "status":"awaiting_confirmation",
+                    "awaiting_confirmation":True,
+                    "messages":[AIMessage(content="计划保存失败，请稍后重试")],
+
                 }
+
             return {
                 "awaiting_confirmation": False,
                 "status": "plan_confirmed",
                 "saved_plan_id": plan_id,
-                "messages": [AIMessage(content=f"计划已确认并保存，编号：{plan_id}")],
+                "base_saved_plan_id": plan_id,
+                "messages": [
+                    AIMessage(
+                        content=f"计划已确认并保存，编号：{plan_id}"
+                    )
+                ],
             }
-        if action in {"取消", "取消计划", "放弃", "cancel"}:
+
+        # 2.用户取消计划
+        if action in {"取消","取消计划","放弃","cancel"}:
             return {
                 "awaiting_confirmation": False,
                 "final_plan": {},
                 "status": "plan_cancelled",
-                "messages": [AIMessage(content="已取消本次计划。")],
+                "messages": [
+                    AIMessage(content="已取消本次计划。")
+                ],
             }
-        # Other input is treated as an edit and continues through normal extraction.
-
-    try:
-        conversation_context = get_conversation_context(
-            messages,
-            exclude_latest_user=True
-        )
-
-        result = agent.extract(
-            user_request=user_request,
-            conversation_context=conversation_context,
-        )
-        if not result.tasks:
-            assistant_reply=result.assistant_reply or "我是你的本地生活助手，可帮助你拆解生活事务、搜索附近服务和规划办事路线。"
+        # 3.识别用户修改意图
+        try:
+            edit_intent=agent.classify_edit(user_request)
+        except Exception:
             return {
-                "user_request":user_request,
-                "tasks":[],
-                "messages":[AIMessage(content=assistant_reply)],
-                "status":"general_chat",
-                "awaiting_user_input":False,
-                # 清空旧状态
-                "end_location": None,
-                "end_location_address": None,
+                "status": "awaiting_confirmation",
+                "awaiting_confirmation": True,
+                "messages": [
+                    AIMessage(
+                        content="暂时无法识别修改内容，请重新描述。"
+                    )
+                ],
             }
+        # 4.无法识别修改意图
+        if edit_intent.action=="unknown":
+            return {
+                "status": "awaiting_confirmation",
+                "awaiting_confirmation": True,
+                "messages": [
+                    AIMessage(
+                        content=(
+                            "请说明需要修改计划的哪一部分，"
+                            "例如修改预算、出发时间或任务地点。"
+                        )
+                    )
+                ],
+            }
+        # 5.保存修改前的状态快照
+        previous_plan=state.get("final_plan",{})
 
+        # 6.构建完整的原计划上下文
+        edit_context=build_plan_edit_context(state)
+        #7.重新提取修改后的完整需求
+        try:
+            result=agent.extract(
+                user_request=user_request,
+                conversation_context=edit_context
+            )
+            if (
+                    edit_intent.target in {"tasks", "all"}
+                    and not result.tasks
+            ):
+                raise ValueError("修改后没有识别到有效任务")
+
+        except Exception:
+            return {
+                "status": "awaiting_confirmation",
+                "awaiting_confirmation": True,
+                "messages": [
+                    AIMessage(
+                        content=(
+                            "修改内容解析失败，"
+                            "原计划仍然保留，请重新描述修改要求。"
+                        )
+                    )
+                ],
+            }
+        #8.生成新的规划输入
         return {
             "user_request": user_request,
+
             "tasks": [
-                task.model_dump(mode="json")  #pydantic模型转换成JSON可序列化的dict,
-                for task in result.tasks
+                task.model_dump(mode="json")
+                for task in (
+                    result.tasks
+                    if result.tasks and edit_intent.target in {"tasks", "all"}
+                    else state.get("tasks", [])
+                )
             ],
-            "start_location": result.start_location,
-            "start_time": (
-                result.start_time.isoformat()   #isoformat()时间转字符串，为了序列化一致性
-                if result.start_time
-                else None
+
+            "start_location": (
+                result.start_location
+                if result.start_location is not None
+                else state.get("start_location")
             ),
+
+            "start_time": (
+                result.start_time.isoformat()
+                if result.start_time is not None
+                else state.get("start_time")
+            ),
+
             "total_budget": (
                 str(result.total_budget)
                 if result.total_budget is not None
-                else None
+                else state.get("total_budget")
             ),
-            "constraints": result.additional_constraints,
-            "needs_clarification": False,
-            "status": "tasks_extracted",
-            "awaiting_confirmation": False,
-            "pending_edit": None,
-            "preserve_task_order": result.preserve_task_order,
-            "end_location": result.end_location,
-            "end_location_address": result.end_location_address,
-        }
 
-    except Exception as exc:
-        return {
-            "errors": [f"任务提取失败：{str(exc)}"],
-            "status": "failed"
+            "constraints": (
+                result.additional_constraints
+                if result.additional_constraints and edit_intent.target in {"constraints", "all"}
+                else state.get("constraints", [])
+            ),
+
+            "preserve_task_order": (
+                result.preserve_task_order
+                if edit_intent.target in {"tasks", "all"}
+                else state.get("preserve_task_order", True)
+            ),
+
+            "end_location": (
+                result.end_location
+                if result.end_location is not None
+                else state.get("end_location")
+            ),
+
+            "end_location_address": (
+                result.end_location_address
+                if result.end_location_address is not None
+                else state.get("end_location_address")
+            ),
+
+            # 修改流程状态
+            "previous_plan": previous_plan,
+            "base_saved_plan_id": state.get("base_saved_plan_id"),
+            "plan_version": state.get("plan_version", 0),
+            "pending_edit": user_request,
+            "edit_intent": edit_intent.model_dump(),
+            "edited_fields": [edit_intent.target],
+            "needs_replanning": True,
+
+            # 旧计划不能直接被当成新计划保存
+            "final_plan": {},
+            "awaiting_confirmation": False,
+            "awaiting_user_input": False,
+
+            "status": "edit_requested",
+
+            "messages": [
+                AIMessage(
+                    content="已识别修改要求，正在重新规划并校验计划。"
+                )
+            ],
         }
 
 
@@ -401,10 +648,8 @@ def get_conversation_context(
 
     context_parts = []
     total_chars = 0
-
     for message in selected_messages:
         content = getattr(message, "content", "")
-
         if not isinstance(content, str) or not content.strip():
             continue
 
@@ -422,7 +667,6 @@ def get_conversation_context(
             continue
 
         content = content[:max_chars_per_message]
-
         remaining = max_total_chars - total_chars
 
         if remaining <= 0:

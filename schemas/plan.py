@@ -144,5 +144,8 @@ class FinalPlan(BaseModel):
     # 最终目的地时间安排
     final_travel: dict[str, Any] | None = None
 
+    plan_version: int = 1
+    plan_diff: dict[str, Any] = Field(default_factory=dict)
+
 
 
