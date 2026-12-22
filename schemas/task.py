@@ -1,8 +1,8 @@
 from datetime import datetime
 from decimal import Decimal
-from typing import Any, Literal
+from typing import Literal, Any
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 # 生活任务类别
 TaskCategory=Literal[
@@ -23,6 +23,8 @@ TaskStatus=Literal[
     "completed",
     "cancelled"
 ]
+
+
 
 class LifeTask(BaseModel):
     """单个生活事务"""
@@ -61,6 +63,53 @@ class LifeTask(BaseModel):
         default=None,ge=0,description="预计费用，未知保持为空"
     )
     status:TaskStatus="pending"
+
+
+class TaskEditOperation(BaseModel):
+    """任务级增删改操作。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    action: Literal["add", "update", "delete"]
+
+    task_id: str | None = None
+
+    task: LifeTask | None = None
+
+    updates: dict[str, Any] = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def validate_operation(self):
+        if self.action == "add":
+            if self.task is None:
+                raise ValueError("新增任务必须提供 task")
+
+            if self.task_id or self.updates:
+                raise ValueError(
+                    "新增任务不能指定 task_id 或 updates"
+                )
+
+        elif self.action == "update":
+            if not self.task_id:
+                raise ValueError("修改任务必须提供 task_id")
+
+            if self.task is not None:
+                raise ValueError("修改任务不能提供 task")
+
+            if not self.updates:
+                raise ValueError("修改任务必须提供 updates")
+
+        elif self.action == "delete":
+            if not self.task_id:
+                raise ValueError("删除任务必须提供 task_id")
+
+            if self.task is not None or self.updates:
+                raise ValueError(
+                    "删除任务不能提供 task 或 updates"
+                )
+
+        return self
+
 
 class TaskExtractionResult(BaseModel):
     """从用户自然语言提取出的任务集合"""
@@ -126,20 +175,26 @@ class TaskExtractionResult(BaseModel):
         ),
     )
 
-
-
-class PlanEditIntent(BaseModel):
-    """用户对当前待确认计划的修改意图。"""
+class TaskEditOperation(BaseModel):
+    """任务级修改操作。"""
 
     model_config = ConfigDict(extra="forbid")
 
-    action: Literal[
-        "modify",
-        "replan",
-        "unknown",
-    ] = Field(
-        description="局部修改、整体重新规划或无法判断"
-    )
+    action: Literal["add", "update", "delete"]
+
+    task_id: str | None = None
+
+    # add 使用 task，update 使用 updates
+    task: LifeTask | None = None
+    updates: dict[str, Any] = Field(default_factory=dict)
+
+
+class PlanEditIntent(BaseModel):
+    """用户对当前计划的修改意图。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    action: Literal["modify", "replan", "unknown"]
 
     targets: list[
         Literal[
@@ -151,16 +206,15 @@ class PlanEditIntent(BaseModel):
             "constraints",
             "all",
         ]
-    ] = Field(
-        default_factory=list,
-        description="本轮用户要求修改的全部字段，允许同时修改多个字段"
-    )
+    ] = Field(default_factory=list)
 
     instruction: str = Field(
         default="",
         max_length=1000,
-        description="保留用户本轮提出的完整修改要求"
+        description="用户本轮的完整修改要求",
     )
-    # Values are applied only for targets named above; null means explicitly clear.
-    values: dict[str, Any] = Field(default_factory=dict)
-    clear_fields: list[str] = Field(default_factory=list)
+    task_operations: list[TaskEditOperation] = Field(
+        default_factory=list,
+        description="用户要求执行的任务增删改操作",
+    )
+

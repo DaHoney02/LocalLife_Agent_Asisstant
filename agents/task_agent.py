@@ -1,10 +1,11 @@
 from datetime import datetime
 from typing import Any
+import json
 
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import SystemMessage, HumanMessage, AIMessage
 
-from schemas.task import TaskExtractionResult, PlanEditIntent
+from schemas.task import TaskExtractionResult, PlanEditIntent, LifeTask, TaskEditOperation
 from services.validation_service import InformationCheckService
 from utils.token_tracker import log_token_usage
 
@@ -145,29 +146,23 @@ class TaskExtractionAgent:
     def classify_edit(
             self,
             user_request: str,
+            conversation_context: str | None = None,
     ) -> PlanEditIntent:
         """识别用户对当前待确认计划的操作意图。"""
 
         if not user_request or not user_request.strip():
             raise ValueError("修改内容不能为空")
 
-        messages = [
-            SystemMessage(
-                content="""
+        system_prompt = """
     你是本地生活计划修改意图识别器。
 
     你的任务是识别用户对当前待确认计划的修改要求。
 
     一、action 类型
 
-    1. modify：
-    用户希望修改当前计划中的部分内容。
-
-    2. replan：
-    用户明确要求重新生成整份计划。
-
-    3. unknown：
-    无法判断用户是否在修改计划。
+    1. modify：用户希望修改当前计划中的部分内容。
+    2. replan：用户明确要求重新生成整份计划。
+    3. unknown：无法判断用户是否在修改计划。
 
     二、target 类型
 
@@ -181,20 +176,27 @@ class TaskExtractionAgent:
 
     三、识别规则
 
-    - “预算改成300元”。 action=modify,targets=["budget"]。
-    - “把出发时间改成下午三点”action=modify,targets=["start_time"]
-    - “增加一个咖啡店”属于 action=modify,targets=["tasks"]
-    - 用户：预算改成300元，下午三点出发。
-            action=modify
-            targets=["budget", "start_time"]
-    - 用户：删除药店任务，并增加一个咖啡馆。
-            action=modify
-            targets=["tasks"]
-    - 用户：重新规划一份完整计划。
-            action=replan
-            targets=["all"]
+    - “预算改成300元”：action=modify，targets=["budget"]。
+    - “把出发时间改成下午三点”：action=modify，targets=["start_time"]。
+    - “增加一个咖啡店”：action=modify，targets=["tasks"]。
+    - “预算改成300元，下午三点出发”：
+      action=modify，targets=["budget", "start_time"]。
+    - “删除药店任务，并增加一个咖啡馆”：
+      action=modify，targets=["tasks"]。
+    - “重新规划一份完整计划”：
+      action=replan，targets=["all"]。
 
-    四、识别规则
+    四、任务级操作规则
+
+    1. 对于增加、删除、修改任务的要求，
+       必须根据当前计划上下文识别目标任务。
+    2. 修改或删除现有任务时，必须使用上下文中对应的 task_id。
+    3. 新增任务时，由程序生成 task_id，不得自行指定。
+    4. 不得修改用户没有提出修改的任务。
+    5. 用户没有明确说明目标任务且无法唯一判断时，
+       不得随意选择任务。
+
+    五、其他规则
 
     1. 不得遗漏用户明确提出的修改目标。
     2. 不得自行增加用户没有提出的修改。
@@ -203,13 +205,26 @@ class TaskExtractionAgent:
     5. instruction 必须保留用户原始修改要求。
     6. 普通聊天、确认和取消不属于计划修改。
     7. 无法确定修改目标时返回 unknown。
-    
-    严格按照结构化数据格式输出。
 
+    严格按照结构化数据格式输出。
     """
-            ),
-            HumanMessage(content=user_request),
+
+        messages = [
+            SystemMessage(content=system_prompt),
         ]
+
+        if conversation_context:
+            messages.append(
+                SystemMessage(
+                    content=(
+                        "以下是当前待修改计划的上下文，"
+                        "请结合其中的任务 ID 和任务信息识别修改目标：\n"
+                        f"{conversation_context}"
+                    )
+                )
+            )
+
+        messages.append(HumanMessage(content=user_request))
 
         result = self.edit_intent_llm.invoke(messages)
 
@@ -224,6 +239,7 @@ class TaskExtractionAgent:
                 ),
                 response=raw_response,
             )
+
         if result.get("parsing_error") is not None:
             raise ValueError("修改意图识别失败")
 
@@ -242,8 +258,6 @@ class TaskExtractionAgent:
             parsed.targets = ["all"]
 
         return parsed
-
-
 
     def extract(self,user_request:str,conversation_context:str |None=None)->TaskExtractionResult:
         """将自然语言转换为结构化生活任务"""
@@ -311,9 +325,6 @@ class TaskExtractionAgent:
         return parsed_result
 
 
-import json
-
-
 def build_plan_edit_context(state: dict[str, Any]) -> str:
     """构建当前计划上下文，避免修改时丢失原有任务和约束。"""
 
@@ -345,6 +356,42 @@ def build_plan_edit_context(state: dict[str, Any]) -> str:
             default=str,
         )
     )
+
+def merge_edit_result(state, result, targets):
+    """根据修改目标合并计划字段。"""
+
+    updated = {}
+
+    if "all" in targets or "tasks" in targets:
+        updated["tasks"] = [
+            task.model_dump(mode="json")
+            for task in result.tasks
+        ]
+        updated["preserve_task_order"] = result.preserve_task_order
+
+    if "all" in targets or "start_location" in targets:
+        updated["start_location"] = result.start_location
+
+    if "all" in targets or "start_time" in targets:
+        updated["start_time"] = (
+            result.start_time.isoformat()
+            if result.start_time else None
+        )
+
+    if "all" in targets or "budget" in targets:
+        updated["total_budget"] = (
+            str(result.total_budget)
+            if result.total_budget is not None else None
+        )
+
+    if "all" in targets or "constraints" in targets:
+        updated["constraints"] = result.additional_constraints
+
+    if "all" in targets or "end_location" in targets:
+        updated["end_location"] = result.end_location
+        updated["end_location_address"] = result.end_location_address
+
+    return updated
 
 def extract_tasks_node(
     state: dict[str, Any],
@@ -430,7 +477,9 @@ def extract_tasks_node(
             }
         # 3.识别用户修改意图
         try:
-            edit_intent=agent.classify_edit(user_request)
+            edit_intent=agent.classify_edit(
+                user_request,
+                conversation_context=build_plan_edit_context(state),)
         except Exception:
             return {
                 "status": "awaiting_confirmation",
@@ -455,22 +504,49 @@ def extract_tasks_node(
                     )
                 ],
             }
-        # 5.保存修改前的状态快照
-        previous_plan=state.get("final_plan",{})
 
-        # 6.构建完整的原计划上下文
-        edit_context=build_plan_edit_context(state)
-        #7.重新提取修改后的完整需求
+        # 5. 保存原计划
+        previous_plan = state.get("final_plan", {})
+
+
+        # 6. 构建当前计划上下文
+        edit_context = build_plan_edit_context(state)
+
+        # 7. 提取并应用修改内容
         try:
-            result=agent.extract(
-                user_request=user_request,
-                conversation_context=edit_context
-            )
-            if (
-                "tasks" in edit_intent.targets
-                or "all" in edit_intent.targets
-            ) and not result.tasks:
-                raise ValueError("修改后没有识别到有效任务")
+            targets = set(edit_intent.targets)
+
+            if edit_intent.action == "replan":
+                targets.add("all")
+
+            if not targets:
+                raise ValueError("没有识别到修改目标")
+
+            updated = {}
+
+            # 任务级修改：直接执行增删改，不重新提取整组任务
+            if "tasks" in targets:
+                updated["tasks"] = apply_task_operations(
+                    current_tasks=state.get("tasks", []),
+                    operations=edit_intent.task_operations,
+                )
+
+            # 非任务字段修改：通过任务提取 Agent 解析具体值
+            other_targets = targets - {"tasks"}
+
+            if other_targets:
+                result = agent.extract(
+                    user_request=user_request,
+                    conversation_context=edit_context,
+                )
+
+                updated.update(
+                    merge_edit_result(
+                        state,
+                        result,
+                        other_targets,
+                    )
+                )
 
         except Exception:
             return {
@@ -479,86 +555,46 @@ def extract_tasks_node(
                 "messages": [
                     AIMessage(
                         content=(
-                            "修改内容解析失败，"
-                            "原计划仍然保留，请重新描述修改要求。"
+                            "修改内容解析失败，原计划仍然保留，"
+                            "请重新描述修改要求。"
                         )
                     )
                 ],
             }
-        #8.生成新的规划输入
+
+
+        # 8. 清理旧规划数据
         return {
+            **updated,
+
+            "place_candidates": [],
+            "place_search_results": [],
+            "execution_order": [],
+            "route_segments": [],
+            "schedule": [],
+            "budget_summary": {},
+            "final_route": None,
+
+            "start_coordinate": None,
+            "start_city_code": None,
+            "total_travel_minutes": 0,
+
+            "validation_issues": [],
+            "errors": [],
+            "non_blocking_warnings": [],
+
             "user_request": user_request,
-
-            "tasks": [
-                task.model_dump(mode="json")
-                for task in (
-                    result.tasks
-                    if result.tasks and (
-                                        "tasks" in edit_intent.targets
-                                        or "all" in edit_intent.targets
-                                    )
-                    else state.get("tasks", [])
-                )
-            ],
-
-            "start_location": (
-                result.start_location
-                if result.start_location is not None
-                else state.get("start_location")
-            ),
-
-            "start_time": (
-                result.start_time.isoformat()
-                if result.start_time is not None
-                else state.get("start_time")
-            ),
-
-            "total_budget": (
-                str(result.total_budget)
-                if result.total_budget is not None
-                else state.get("total_budget")
-            ),
-
-            "constraints": (
-                result.additional_constraints
-                if (
-                    "constraints" in edit_intent.targets
-                    or "all" in edit_intent.targets
-                )
-                else state.get("constraints", [])
-            ),
-
-            "preserve_task_order": (
-                result.preserve_task_order
-                if (
-                    "tasks" in edit_intent.targets
-                    or "all" in edit_intent.targets
-                )
-                else state.get("preserve_task_order", True)
-            ),
-
-            "end_location": (
-                result.end_location
-                if result.end_location is not None
-                else state.get("end_location")
-            ),
-
-            "end_location_address": (
-                result.end_location_address
-                if result.end_location_address is not None
-                else state.get("end_location_address")
-            ),
-
-            # 修改流程状态
             "previous_plan": previous_plan,
+
             "base_saved_plan_id": state.get("base_saved_plan_id"),
             "plan_version": state.get("plan_version", 0),
+
             "pending_edit": user_request,
             "edit_intent": edit_intent.model_dump(),
-            "edited_fields": edit_intent.targets,
+            "edited_fields": list(targets),
+
             "needs_replanning": True,
 
-            # 旧计划不能直接被当成新计划保存
             "final_plan": {},
             "awaiting_confirmation": False,
             "awaiting_user_input": False,
@@ -788,3 +824,99 @@ def get_conversation_context(
         total_chars += len(content)
 
     return "\n".join(context_parts)
+
+from uuid import uuid4
+
+
+def apply_task_operations(
+    current_tasks: list[dict],
+    operations: list[TaskEditOperation],
+) -> list[dict]:
+    """执行任务增删改，保持现有任务 ID 稳定。"""
+
+    tasks = [dict(task) for task in current_tasks]
+
+    allowed_fields = {
+        "title",
+        "category",
+        "keyword",
+        "location",
+        "estimated_dur",
+        "deadline",
+        "priority",
+        "estimated_cost",
+        "status",
+    }
+
+    existing_task_ids = {
+        task.get("task_id")
+        for task in tasks
+        if task.get("task_id")
+    }
+
+    operated_ids = set()
+
+    for operation in operations:
+        if operation.action == "add":
+            continue
+
+        if operation.task_id in operated_ids:
+            raise ValueError(
+                f"同一任务不能重复操作：{operation.task_id}"
+            )
+
+        operated_ids.add(operation.task_id)
+
+    for operation in operations:
+        if operation.action == "add":
+            if operation.task is None:
+                raise ValueError("新增任务缺少任务内容")
+
+            new_task = operation.task.model_dump(mode="json")
+            new_task["task_id"] = str(uuid4())
+            tasks.append(new_task)
+            continue
+
+        if not operation.task_id:
+            raise ValueError("任务操作缺少 task_id")
+
+        indexes = [
+            i for i, task in enumerate(tasks)
+            if task.get("task_id") == operation.task_id
+        ]
+
+        if len(indexes) != 1:
+            raise ValueError("目标任务不存在或 ID 不唯一")
+
+        index = indexes[0]
+
+        if operation.action == "delete":
+            tasks.pop(index)
+            continue
+
+        if operation.action == "update":
+            updates = operation.updates
+
+            if not updates:
+                raise ValueError("修改内容不能为空")
+
+            invalid_fields = set(updates) - allowed_fields
+            if invalid_fields:
+                raise ValueError(
+                    f"不允许修改的字段：{invalid_fields}"
+                )
+
+            updated = {
+                **tasks[index],
+                **updates,
+                "task_id": operation.task_id,
+            }
+
+            tasks[index] = LifeTask.model_validate(
+                updated
+            ).model_dump(mode="json")
+
+    if not tasks:
+        raise ValueError("计划至少需要保留一个任务")
+
+    return tasks

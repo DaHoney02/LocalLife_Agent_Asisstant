@@ -53,7 +53,7 @@ def create_finalize_plan_node():
                 schedule_result = calculate_schedule(
                     tasks=tasks,
                     start_time=start_time,
-                    preserve_order=True,
+                    preserve_order=state.get("preserve_task_order", True),
                     route_segments=route_segments,
                     execution_order=execution_order
                 )
