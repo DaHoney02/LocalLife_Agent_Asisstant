@@ -327,6 +327,7 @@ class RoutePlanningService:
                                     "current_task_index"
                                 ],
                                 "task_index": task_index,
+                                "task_id": task.get("task_id"),
                                 "task_title": task.get("title"),
                                 "place_id": place.get("place_id"),
                                 "place_name": place.get("name"),
@@ -387,6 +388,7 @@ class RoutePlanningService:
                                     "current_task_index"
                                 ],
                                 "task_index": task_index,
+                                "task_id": task.get("task_id"),
                                 "task_title": task.get("title"),
                                 "place_id": place.get("place_id"),
                                 "place_name": place.get("name"),

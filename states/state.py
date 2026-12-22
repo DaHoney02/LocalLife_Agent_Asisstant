@@ -86,7 +86,8 @@ class PublicState(TypedDict):
 
     # 是否需要重新规划
     needs_replanning: NotRequired[bool]
-
+    # 计划修改前的完整 State 快照
+    edit_snapshot: NotRequired[dict[str, Any] | None]
     # 当前计划版本
     plan_version: NotRequired[int]
     plan_diff: NotRequired[dict[str, Any]]

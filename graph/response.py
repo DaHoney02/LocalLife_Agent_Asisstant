@@ -212,15 +212,25 @@ def create_response_node(llm: BaseChatModel):
         13. 如果 route_chain_available 为 false，
             必须指出路线链不完整。
         14. 不得把未知费用描述为零费用。
-        15. 如果 plan_diff 非空，先用简短项目符号总结修改前后变化，并说明这是第几版。
-
+        15. 如果 plan_diff 非空，必须先总结本次计划修改内容。
+        16. plan_diff.added、removed、modified、unchanged 表示计划基本字段变化。
+        17. plan_diff.task_changes 表示任务级变化：
+            - added：新增任务
+            - removed：删除任务
+            - modified：修改任务及具体字段变化
+            - unchanged：未发生变化的任务
+        18. 修改任务时，必须说明修改了哪个字段，以及修改前后的内容。
+        19. 不得将 unchanged 中的任务描述为本次新增或修改。
+        20. 如果没有任务级变化，不必重复罗列全部原有任务。
+        21. 不得直接输出原始 JSON 或 task_id。
+        22. 说明当前计划版本，并区分用户提出的修改和重新规划产生的路线变化。
         结构化计划：
         {response_payload}
         """
 
         response = await llm.ainvoke([
             SystemMessage(
-                content="你是一个严谨的本地生活事务规划助手。"
+                content="你是一个注重细节而可爱有趣的本地生活事务规划助手。"
             ),
             HumanMessage(content=content),
         ])
@@ -239,5 +249,4 @@ def create_response_node(llm: BaseChatModel):
                 "plan_needs_review",
             ),
         }
-
     return response_node

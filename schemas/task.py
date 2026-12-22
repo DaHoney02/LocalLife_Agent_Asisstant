@@ -175,19 +175,6 @@ class TaskExtractionResult(BaseModel):
         ),
     )
 
-class TaskEditOperation(BaseModel):
-    """任务级修改操作。"""
-
-    model_config = ConfigDict(extra="forbid")
-
-    action: Literal["add", "update", "delete"]
-
-    task_id: str | None = None
-
-    # add 使用 task，update 使用 updates
-    task: LifeTask | None = None
-    updates: dict[str, Any] = Field(default_factory=dict)
-
 
 class PlanEditIntent(BaseModel):
     """用户对当前计划的修改意图。"""

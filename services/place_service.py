@@ -64,6 +64,7 @@ class PlaceSearchService:
         poi: dict[str, Any],
         keyword: str,
         task_index: int,
+        task_id:str|None=None,
     ) -> PlaceCandidate | None:
 
         place_id = poi.get("id")
@@ -98,6 +99,7 @@ class PlaceSearchService:
             task_index=task_index,
             citycode=poi.get("citycode"),
             adcode=poi.get("adcode"),
+            task_id=task_id,
         )
 
     def filter_places(
@@ -193,6 +195,7 @@ class PlaceSearchService:
                         poi=poi,
                         keyword=keyword,
                         task_index=index,
+                        task_id=task.get("task_id")
                     )
 
                     if place:

@@ -44,6 +44,10 @@ class PlaceCandidate(BaseModel):
         default=None,
         description="关联的任务索引",
     )
+    task_id: str | None = Field(
+        default=None,
+        description="关联的生活任务唯一标识",
+    )
 
     citycode:str | None =Field(
         default=None,
