@@ -3,36 +3,12 @@ from typing import Any, Literal
 
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import SystemMessage, HumanMessage, AIMessage
-from pydantic import BaseModel, Field
 
-from schemas.task import TaskExtractionResult
+from schemas.task import TaskExtractionResult,PlanEditIntent
 from services.validation_service import InformationCheckService
 from utils.token_tracker import log_token_usage
 
-class PlanEditIntent(BaseModel):
-    """用户对待确认计划的操作意图。"""
 
-    action: Literal["modify", "replan", "unknown"] = Field(
-        description="操作类型：修改部分计划、重新规划整份计划或无法判断"
-    )
-
-    target: Literal[
-        "tasks",
-        "start_time",
-        "start_location",
-        "end_location",
-        "budget",
-        "constraints",
-        "all",
-        "unknown",
-    ] = Field(
-        description="本轮修改涉及的计划字段"
-    )
-
-    instruction: str = Field(
-        default="",
-        description="保留用户本轮提出的具体修改要求"
-    )
 
 class TaskExtractionAgent:
     """
@@ -182,7 +158,7 @@ class TaskExtractionAgent:
                 content="""
     你是本地生活计划修改意图识别器。
 
-    你的任务是识别用户对当前待确认计划的操作。
+    你的任务是识别用户对当前待确认计划的修改要求。
 
     一、action 类型
 
@@ -197,31 +173,41 @@ class TaskExtractionAgent:
 
     二、target 类型
 
-    1. tasks：增加、删除或修改生活事务。
+    1. tasks：增加、删除、替换或调整生活事务。
     2. start_time：修改出发时间。
     3. start_location：修改出发地点。
     4. end_location：修改最终目的地。
-    5. budget：修改预算。
+    5. budget：修改总预算。
     6. constraints：修改其他约束。
     7. all：重新规划整份计划。
-    8. unknown：无法确定修改对象。
 
     三、识别规则
 
-    - “预算改成300元”属于 modify，target=budget。
-    - “把出发时间改成下午三点”属于 modify，target=start_time。
-    - “不去药店了”属于 modify，target=tasks。
-    - “增加一个咖啡店”属于 modify，target=tasks。
-    - “重新规划一份计划”属于 replan，target=all。
-    - “确认计划”不属于修改，应返回 unknown。
-    - “取消计划”不属于修改，应返回 unknown。
+    - “预算改成300元”。 action=modify,targets=["budget"]。
+    - “把出发时间改成下午三点”action=modify,targets=["start_time"]
+    - “增加一个咖啡店”属于 action=modify,targets=["tasks"]
+    - 用户：预算改成300元，下午三点出发。
+            action=modify
+            targets=["budget", "start_time"]
+    - 用户：删除药店任务，并增加一个咖啡馆。
+            action=modify
+            targets=["tasks"]
+    - 用户：重新规划一份完整计划。
+            action=replan
+            targets=["all"]
 
-    四、要求
+    四、识别规则
 
-    1. 不要自行增加用户没有提出的修改。
-    2. instruction 必须保留用户原始修改要求。
-    3. 不确定时返回 unknown。
-    4. 严格按照结构化数据格式输出。
+    1. 不得遗漏用户明确提出的修改目标。
+    2. 不得自行增加用户没有提出的修改。
+    3. targets 允许同时包含多个字段。
+    4. 如果 action 为 replan，targets 必须包含 all。
+    5. instruction 必须保留用户原始修改要求。
+    6. 普通聊天、确认和取消不属于计划修改。
+    7. 无法确定修改目标时返回 unknown。
+    
+    严格按照结构化数据格式输出。
+
     """
             ),
             HumanMessage(content=user_request),
@@ -250,6 +236,12 @@ class TaskExtractionAgent:
 
         if not isinstance(parsed, PlanEditIntent):
             parsed = PlanEditIntent.model_validate(parsed)
+
+        if parsed.action == "modify" and not parsed.targets:
+            raise ValueError("没有识别出具体的修改字段")
+
+        if parsed.action == "replan" and "all" not in parsed.targets:
+            parsed.targets = ["all"]
 
         return parsed
 
@@ -477,8 +469,8 @@ def extract_tasks_node(
                 conversation_context=edit_context
             )
             if (
-                    edit_intent.target in {"tasks", "all"}
-                    and not result.tasks
+                "tasks" in edit_intent.targets
+                or "all" in edit_intent.targets
             ):
                 raise ValueError("修改后没有识别到有效任务")
 
@@ -503,7 +495,10 @@ def extract_tasks_node(
                 task.model_dump(mode="json")
                 for task in (
                     result.tasks
-                    if result.tasks and edit_intent.target in {"tasks", "all"}
+                    if result.tasks and (
+                                        "tasks" in edit_intent.targets
+                                        or "all" in edit_intent.targets
+                                    )
                     else state.get("tasks", [])
                 )
             ],
@@ -534,7 +529,10 @@ def extract_tasks_node(
 
             "preserve_task_order": (
                 result.preserve_task_order
-                if edit_intent.target in {"tasks", "all"}
+                if (
+                    "tasks" in edit_intent.targets
+                    or "all" in edit_intent.targets
+                )
                 else state.get("preserve_task_order", True)
             ),
 
@@ -556,7 +554,7 @@ def extract_tasks_node(
             "plan_version": state.get("plan_version", 0),
             "pending_edit": user_request,
             "edit_intent": edit_intent.model_dump(),
-            "edited_fields": [edit_intent.target],
+            "edited_fields": edit_intent.targets,
             "needs_replanning": True,
 
             # 旧计划不能直接被当成新计划保存
@@ -572,6 +570,117 @@ def extract_tasks_node(
                 )
             ],
         }
+
+
+    # =====================================================
+    # 正常任务提取分支
+    # 首次规划、普通新需求和非待确认状态下的任务提取
+    # =====================================================
+
+    try:
+        conversation_context = get_conversation_context(
+            messages,
+            exclude_latest_user=True,
+        )
+
+        result = agent.extract(
+            user_request=user_request,
+            conversation_context=conversation_context,
+        )
+
+    except Exception as exc:
+        return {
+            "status": "failed",
+            "errors": [
+                f"任务提取失败：{str(exc)}"
+            ],
+            "awaiting_user_input": False,
+            "messages": [
+                AIMessage(
+                    content="暂时无法准确识别你的生活事务需求，请重新描述。"
+                )
+            ],
+        }
+
+    # 普通聊天不进入后续规划流程
+    if not result.tasks:
+        reply = (
+            result.assistant_reply
+            or "请描述你需要安排的生活事务，我可以帮你制定计划。"
+        )
+
+        return {
+            "user_request": user_request,
+            "status": "general_chat",
+            "awaiting_confirmation": False,
+            "awaiting_user_input": False,
+            "messages": [
+                AIMessage(content=reply)
+            ],
+        }
+
+    # 将提取结果转换为 State 可保存的数据
+    tasks = [
+        task.model_dump(mode="json")
+        for task in result.tasks
+    ]
+
+    return {
+        "user_request": user_request,
+
+        "tasks": tasks,
+
+        "start_location": result.start_location,
+
+        "start_time": (
+            result.start_time.isoformat()
+            if result.start_time is not None
+            else None
+        ),
+
+        "total_budget": (
+            str(result.total_budget)
+            if result.total_budget is not None
+            else None
+        ),
+
+        "constraints": result.additional_constraints,
+
+        "preserve_task_order": result.preserve_task_order,
+
+        "end_location": result.end_location,
+
+        "end_location_address": result.end_location_address,
+
+        # 清理上一轮规划产生的旧结果
+        "place_candidates": [],
+        "place_search_results": [],
+        "execution_order": [],
+        "route_segments": [],
+        "final_route": None,
+        "schedule": [],
+        "budget_summary": {},
+        "final_plan": {},
+
+        # 当前不是待确认状态
+        "awaiting_confirmation": False,
+        "awaiting_user_input": False,
+        "needs_replanning": False,
+
+        # 新计划不继承旧计划的修改关系
+        "previous_plan": None,
+        "pending_edit": None,
+        "edit_intent": None,
+        "edited_fields": [],
+        "plan_diff": {},
+        "base_saved_plan_id": None,
+        "plan_version": 0,
+
+        "status": "tasks_extracted",
+        "errors": [],
+    }
+
+
 
 
 def check_information_node(

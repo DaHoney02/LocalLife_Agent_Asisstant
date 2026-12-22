@@ -127,30 +127,37 @@ class TaskExtractionResult(BaseModel):
     )
 
 
+
 class PlanEditIntent(BaseModel):
-    """计划修改意图。"""
+    """用户对当前待确认计划的修改意图。"""
+
+    model_config = ConfigDict(extra="forbid")
 
     action: Literal[
         "modify",
         "replan",
-        "cancel",
-        "confirm",
         "unknown",
-    ]
+    ] = Field(
+        description="局部修改、整体重新规划或无法判断"
+    )
 
-    target: Literal[
-        "tasks",
-        "start_time",
-        "start_location",
-        "end_location",
-        "budget",
-        "transport",
-        "constraints",
-        "all",
-        "unknown",
-    ] = "unknown"
+    targets: list[
+        Literal[
+            "tasks",
+            "start_time",
+            "start_location",
+            "end_location",
+            "budget",
+            "constraints",
+            "all",
+        ]
+    ] = Field(
+        default_factory=list,
+        description="本轮用户要求修改的全部字段，允许同时修改多个字段"
+    )
 
     instruction: str = Field(
         default="",
         max_length=1000,
+        description="保留用户本轮提出的完整修改要求"
     )
