@@ -4,11 +4,9 @@ from typing import Any
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import SystemMessage, HumanMessage, AIMessage
 
-from schemas.task import TaskExtractionResult,PlanEditIntent
+from schemas.task import TaskExtractionResult, PlanEditIntent
 from services.validation_service import InformationCheckService
 from utils.token_tracker import log_token_usage
-
-
 
 class TaskExtractionAgent:
     """
@@ -31,10 +29,10 @@ class TaskExtractionAgent:
         )
 
         # 计划修改意图识别模型
-        self.edit_intent_llm=llm.with_structured_output(
+        self.edit_intent_llm = llm.with_structured_output(
             PlanEditIntent,
             method="function_calling",
-            include_raw=True
+            include_raw=True,
         )
     def _build_system_prompt(self)->str:
         """构造任务提取提示词"""
@@ -523,7 +521,10 @@ def extract_tasks_node(
 
             "constraints": (
                 result.additional_constraints
-                if result.additional_constraints and edit_intent.target in {"constraints", "all"}
+                if (
+                    "constraints" in edit_intent.targets
+                    or "all" in edit_intent.targets
+                )
                 else state.get("constraints", [])
             ),
 

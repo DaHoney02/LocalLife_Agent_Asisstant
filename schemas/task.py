@@ -1,6 +1,6 @@
 from datetime import datetime
 from decimal import Decimal
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -161,3 +161,6 @@ class PlanEditIntent(BaseModel):
         max_length=1000,
         description="保留用户本轮提出的完整修改要求"
     )
+    # Values are applied only for targets named above; null means explicitly clear.
+    values: dict[str, Any] = Field(default_factory=dict)
+    clear_fields: list[str] = Field(default_factory=list)
