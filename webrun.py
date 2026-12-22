@@ -48,8 +48,6 @@ async def process_message(
         }
     }
 
-    print("current_session_id:", current_session_id)
-
     chatbot_history = chatbot_history or []
     debug_history = debug_history or ""
 
@@ -57,9 +55,6 @@ async def process_message(
 
     formatted_user_message = HumanMessage(content=user_message)
     assistant_content=""
-
-
-    print("formatted_user_message:", formatted_user_message)
 
     # 3. 执行 LangGraph 流式调用
     async for event in app.astream_events(
@@ -91,17 +86,14 @@ async def process_message(
         # 2. 工具开始
         elif kind == "on_tool_start":
             debug_history += (
-                f"Starting tool: {event['name']} "
-                f"with inputs: {event['data'].get('input')}\n"
+                f"[工具调用] {event['name']}：开始执行\n"
             )
 
             yield chatbot_history, debug_history, current_session_id
 
-        # 3. 工具结束
         elif kind == "on_tool_end":
             debug_history += (
-                f"Done tool: {event['name']}\n"
-                f"Tool output: {event['data'].get('output')}\n"
+                f"[工具调用] {event['name']}：执行完成\n"
                 "--\n"
             )
 

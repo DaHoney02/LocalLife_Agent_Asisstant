@@ -10,7 +10,9 @@ from langchain_core.messages import SystemMessage, HumanMessage, AIMessage
 from schemas.task import TaskExtractionResult, PlanEditIntent, LifeTask, TaskEditOperation
 from services.validation_service import InformationCheckService
 from utils.token_tracker import log_token_usage
+import logging
 
+logger = logging.getLogger(__name__)
 
 # 计划修改前需要保护的 State 字段。
 # 新增会影响计划输入或规划结果的字段时，应同步更新这里。
@@ -605,7 +607,7 @@ def extract_tasks_node(
 
         if was_awaiting_confirmation:
 
-            # 1. 用户确认计划
+            # 1. 用户确认保存
             if action in {"确认", "确认计划", "保存", "同意", "confirm"}:
                 from database.repository import PlanRepository
 
@@ -626,30 +628,31 @@ def extract_tasks_node(
                     )
 
                     if saved_version is None:
-                        raise RuntimeError("计划已保存，但无法读取版本信息")
+                        raise RuntimeError("保存后无法读取计划版本")
 
-                    saved_plan = {
-                        **state.get("final_plan", {}),
-                        "plan_version": saved_version,
-                    }
+                except Exception:
+                    logger.exception("计划修改意图识别失败")
 
-                except Exception as exc:
-                    # 保存失败不能标记为已确认
+                    # 内部异常不要直接返回给用户。
+                    # 数据库保存可能已经成功，重试由 Repository 幂等处理。
                     return {
                         "status": "awaiting_confirmation",
                         "awaiting_confirmation": True,
-                        "errors": [
-                            *state.get("errors", []),
-                            f"计划保存失败：{exc}",
-                        ],
                         "messages": [
                             AIMessage(
-                                content="计划保存失败，请稍后重试。当前计划仍保留，你可以再次确认保存。"
+                                content=(
+                                    "计划保存暂未完成，请稍后再次确认。"
+                                    "当前计划仍然保留。"
+                                )
                             )
                         ],
                     }
 
-                # 保存成功后清理临时编辑状态
+                saved_plan = {
+                    **state.get("final_plan", {}),
+                    "plan_version": saved_version,
+                }
+
                 return {
                     "awaiting_confirmation": False,
                     "status": "plan_confirmed",
@@ -665,6 +668,7 @@ def extract_tasks_node(
                     "edit_intent": None,
                     "edited_fields": [],
                     "needs_replanning": False,
+                    "plan_diff": {},
 
                     "messages": [
                         AIMessage(
@@ -676,12 +680,33 @@ def extract_tasks_node(
                     ],
                 }
 
-            # 2. 用户取消计划
+            # 2. 用户取消本次计划或修改
             if action in {"取消", "取消计划", "放弃", "cancel"}:
-                # 如果是在修改已有计划，取消本轮修改后恢复原计划。
-                # 如果是首次创建计划，则没有 previous_plan，清空待确认计划。
+                edit_snapshot = state.get("edit_snapshot")
                 previous_plan = state.get("previous_plan")
 
+                if edit_snapshot:
+                    # 修改期间取消：恢复修改前的完整 State。
+                    rollback_state = dict(edit_snapshot)
+
+                    return {
+                        **rollback_state,
+
+                        "edit_snapshot": None,
+                        "previous_plan": None,
+                        "pending_edit": None,
+                        "edit_intent": None,
+                        "edited_fields": [],
+                        "needs_replanning": False,
+
+                        "messages": [
+                            AIMessage(
+                                content="已取消本次修改，修改前的计划和状态均已恢复。"
+                            )
+                        ],
+                    }
+
+                # 首次创建计划时取消，没有修改快照。
                 return {
                     "awaiting_confirmation": False,
                     "awaiting_user_input": False,
@@ -696,18 +721,11 @@ def extract_tasks_node(
                     "edited_fields": [],
                     "plan_diff": {},
 
-                    # 不清除 base_saved_plan_id 和 saved_plan_id：
-                    # 如果原计划已经保存，取消修改不应该影响数据库中的原版本。
                     "status": "plan_cancelled",
 
+                    # 不清理已保存的计划 ID。
                     "messages": [
-                        AIMessage(
-                            content=(
-                                "已取消本次计划修改，原计划保持不变。"
-                                if previous_plan
-                                else "已取消本次计划。"
-                            )
-                        )
+                        AIMessage(content="已取消本次计划。")
                     ],
                 }
 
@@ -717,11 +735,13 @@ def extract_tasks_node(
                     user_request,
                     conversation_context=build_plan_edit_context(state),
                 )
-
             except Exception:
+                logger.exception("计划修改内容解析失败")
+
                 return {
                     "status": "awaiting_confirmation",
                     "awaiting_confirmation": True,
+
                     "messages": [
                         AIMessage(
                             content="暂时无法识别修改内容，请重新描述。"
@@ -729,7 +749,6 @@ def extract_tasks_node(
                     ],
                 }
 
-            # 4. 无法识别修改意图
             if edit_intent.action == "unknown":
                 return {
                     "status": "awaiting_confirmation",
@@ -738,20 +757,19 @@ def extract_tasks_node(
                         AIMessage(
                             content=(
                                 "请说明需要修改计划的哪一部分，"
-                                "例如修改预算、出发时间或任务地点。"
+                                "例如预算、出发时间或任务内容。"
                             )
                         )
                     ],
                 }
 
-            # 5. 保存原计划和完整 State 快照
+            # 4. 保存修改前的计划和完整 State 快照
             previous_plan = state.get("final_plan", {})
             edit_snapshot = create_plan_edit_snapshot(state)
 
-            # 6. 构建当前计划上下文
             edit_context = build_plan_edit_context(state)
 
-            # 7. 提取并应用修改内容
+            # 5. 解析并应用修改
             try:
                 targets = set(edit_intent.targets)
 
@@ -763,14 +781,12 @@ def extract_tasks_node(
 
                 updated = {}
 
-                # 任务级修改：直接执行增删改
                 if "tasks" in targets:
                     updated["tasks"] = apply_task_operations(
                         current_tasks=state.get("tasks", []),
                         operations=edit_intent.task_operations,
                     )
 
-                # 非任务字段修改：通过 Agent 提取具体值
                 other_targets = targets - {"tasks"}
 
                 if other_targets:
@@ -791,6 +807,7 @@ def extract_tasks_node(
                 return {
                     "status": "awaiting_confirmation",
                     "awaiting_confirmation": True,
+                    "awaiting_user_input": False,
                     "messages": [
                         AIMessage(
                             content=(
@@ -801,7 +818,7 @@ def extract_tasks_node(
                     ],
                 }
 
-            # 8. 清理旧规划结果，重新执行完整规划
+            # 6. 清理旧规划数据，重新规划
             return {
                 **updated,
                 **reset_planning_outputs(),
@@ -968,10 +985,11 @@ def extract_tasks_node(
         )
 
     except Exception as exc:
+        logger.exception("任务提取失败，当前工作流无法继续")
         return {
             "status": "failed",
             "errors": [
-                f"任务提取失败：{str(exc)}"
+                f"任务提取失败：请稍后重试"
             ],
             "awaiting_user_input": False,
             "messages": [

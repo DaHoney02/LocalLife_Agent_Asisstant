@@ -15,6 +15,23 @@ class PlanRepository:
         self.connection_factory = connection_factory
         self._ensure_table()
 
+    @staticmethod
+    def _validate_session_id(session_id: str) -> str:
+        """校验会话标识，避免无效会话进入数据库操作。"""
+
+        if not isinstance(session_id, str):
+            raise ValueError("会话标识必须为字符串")
+
+        session_id = session_id.strip()
+
+        if not session_id or session_id == "unknown":
+            raise ValueError("缺少有效会话标识")
+
+        if len(session_id) > 128:
+            raise ValueError("会话标识长度超出限制")
+
+        return session_id
+
     def _ensure_table(self) -> None:
         with self.connection_factory() as connection:
             connection.execute("""
@@ -37,6 +54,17 @@ class PlanRepository:
                 "CREATE INDEX IF NOT EXISTS idx_plans_session_created "
                 "ON plans(session_id, created_at DESC)"
             )
+
+            # 兼容旧数据库：历史记录没有 root_plan_id 时，
+            # 将其自身作为根计划 ID。
+            connection.execute(
+                """
+                UPDATE plans
+                SET root_plan_id = plan_id
+                WHERE root_plan_id IS NULL
+                """
+            )
+
             # Migrate databases created by the first repository version.
             columns = {row[1] for row in connection.execute("PRAGMA table_info(plans)")}
             if "content_hash" not in columns:
@@ -58,7 +86,7 @@ class PlanRepository:
             parent_plan_id: str | None = None,
             edit_reason: str | None = None,
     ) -> str:
-        """保存用户确认的计划，并保证数据库与计划内容的版本一致。"""
+        """保存用户确认的计划，保证版本一致和重复请求幂等。"""
 
         if not confirmed:
             raise PermissionError("必须经过用户确认后才能保存计划")
@@ -72,16 +100,19 @@ class PlanRepository:
 
         if not session_id or session_id == "unknown":
             raise ValueError("缺少有效会话标识，不能保存计划")
-
+        session_id = self._validate_session_id(session_id)
         plan_id = str(uuid4())
         created_at = datetime.now(timezone.utc).isoformat()
 
         with self.connection_factory() as connection:
-            # 1. 确定本次保存的版本及根计划
+            # 先取得 SQLite 写锁，避免并发确认造成版本竞争。
+            connection.execute("BEGIN IMMEDIATE")
+
             parent = None
             root_plan_id = plan_id
             version = 1
 
+            # 1. 读取父版本，先计算本次请求对应的版本号。
             if parent_plan_id:
                 parent = connection.execute(
                     """
@@ -96,13 +127,10 @@ class PlanRepository:
                 if not parent or parent["session_id"] != session_id:
                     raise PermissionError("父版本不存在或不属于当前会话")
 
-                if not parent["is_current"]:
-                    raise ValueError("父版本不是当前版本，请基于最新计划重新编辑")
-
                 root_plan_id = parent["root_plan_id"] or parent["plan_id"]
                 version = parent["version"] + 1
 
-            # 2. 将数据库确定的版本号写入计划内容
+            # 2. 生成包含数据库版本号的最终持久化内容。
             payload_data = {
                 **plan,
                 "plan_version": version,
@@ -119,37 +147,63 @@ class PlanRepository:
                 payload.encode("utf-8")
             ).hexdigest()
 
-            # 3. 幂等检查：相同会话、相同版本内容不重复保存
+            # 3. 幂等检查必须在父版本 is_current 检查之前。
+            #    已经成功保存的相同子版本，重试时直接返回原 plan_id。
             existing = connection.execute(
                 """
                 SELECT plan_id
                 FROM plans
-                WHERE session_id = ? AND content_hash = ?
+                WHERE session_id = ?
+                  AND content_hash = ?
+                  AND parent_plan_id IS ?
                 """,
-                (session_id, content_hash),
+                (session_id, content_hash, parent_plan_id),
             ).fetchone()
 
             if existing:
                 return existing["plan_id"]
 
-            # 4. 更新旧版本状态
+            # 4. 幂等检查未命中，说明这是一个新保存请求。
+            #    此时才检查父版本是否仍然是当前版本。
+            if parent and not parent["is_current"]:
+                raise ValueError(
+                    "父版本已过期，请基于最新计划重新编辑"
+                )
+
+            # 5. 将旧版本设为非当前版本。
             if parent:
-                connection.execute(
+                cursor = connection.execute(
                     """
                     UPDATE plans
                     SET is_current = 0
-                    WHERE session_id = ? AND root_plan_id = ?
+                    WHERE session_id = ?
+                      AND root_plan_id = ?
+                      AND is_current = 1
                     """,
                     (session_id, root_plan_id),
                 )
 
-            # 5. 插入新版本
+                if cursor.rowcount != 1:
+                    raise ValueError(
+                        "计划版本已发生变化，请重新加载最新版本"
+                    )
+
+            # 6. 插入新版本。
             connection.execute(
                 """
                 INSERT INTO plans (
-                    plan_id, session_id, summary, status, created_at,
-                    plan_json, content_hash, root_plan_id, parent_plan_id,
-                    version, is_current, edit_reason
+                    plan_id,
+                    session_id,
+                    summary,
+                    status,
+                    created_at,
+                    plan_json,
+                    content_hash,
+                    root_plan_id,
+                    parent_plan_id,
+                    version,
+                    is_current,
+                    edit_reason
                 )
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)
                 """,
@@ -189,18 +243,50 @@ class PlanRepository:
 
         return row["version"] if row else None
 
-    def list_for_session(self, session_id: str, limit: int = 20) -> list[dict]:
+    def list_for_session(
+            self,
+            session_id: str,
+            limit: int = 20,
+    ) -> list[dict]:
+        """查询指定会话下的计划历史。"""
+
+        session_id = self._validate_session_id(session_id)
+
+        if not isinstance(limit, int) or isinstance(limit, bool):
+            raise ValueError("查询数量必须为整数")
+
+        limit = max(1, min(limit, 100))
+
         with self.connection_factory() as connection:
             rows = connection.execute(
-                "SELECT plan_id, summary, status, created_at, plan_json, version, is_current, parent_plan_id "
-                "FROM plans WHERE session_id = ? "
-                "ORDER BY created_at DESC LIMIT ?",
-                (session_id, max(1, min(limit, 100))),
+                """
+                SELECT
+                    plan_id,
+                    summary,
+                    status,
+                    created_at,
+                    plan_json,
+                    version,
+                    is_current,
+                    parent_plan_id
+                FROM plans
+                WHERE session_id = ?
+                ORDER BY created_at DESC
+                LIMIT ?
+                """,
+                (session_id, limit),
             ).fetchall()
+
         return [
-            {"plan_id": row["plan_id"], "summary": row["summary"],
-             "status": row["status"], "created_at": row["created_at"],
-             "version": row["version"], "is_current": bool(row["is_current"]),
-             "parent_plan_id": row["parent_plan_id"], "plan": json.loads(row["plan_json"])}
+            {
+                "plan_id": row["plan_id"],
+                "summary": row["summary"],
+                "status": row["status"],
+                "created_at": row["created_at"],
+                "version": row["version"],
+                "is_current": bool(row["is_current"]),
+                "parent_plan_id": row["parent_plan_id"],
+                "plan": json.loads(row["plan_json"]),
+            }
             for row in rows
         ]
