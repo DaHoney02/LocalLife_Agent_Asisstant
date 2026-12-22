@@ -1,67 +1,706 @@
-:root{--cream:#FFF5E8;--paper:#FFFCF6;--paper2:#F7F0E5;--green:#8EAF7B;--pink:#F2B5A7;--yellow:#F5D58B;--blue:#A8CDE0;--purple:#C7B9D9;--ink:#554B43;--muted:#95877C;--shadow:0 5px 18px rgba(117,92,65,.09);--hand:'LXGW WenKai','KaiTi',serif;--number:'Nunito',sans-serif}
-body,.gradio-container{background:var(--cream)!important;color:var(--ink)!important;font-family:var(--hand)!important}
-.gradio-container{max-width:1280px!important;margin:auto!important;padding:18px 26px 40px!important}
-h1,h2,h3{color:var(--ink)!important;font-family:var(--hand)!important}
-.site-header{margin-bottom:18px}.topbar{display:flex;align-items:center;gap:12px;padding:10px 18px;background:rgba(255,252,246,.85);border:1px solid #eadfce;border-radius:20px;box-shadow:var(--shadow)}.brand-mark{font-size:28px}.brand-name{font-size:22px;font-weight:700}.brand-name span{font-size:13px;color:var(--muted);margin-left:8px}.topbar nav{margin-left:auto;color:#718b62;font-size:15px}
-.welcome{position:relative;overflow:hidden;display:flex;justify-content:space-between;align-items:center;min-height:188px;padding:30px 42px;margin:18px 0;background:linear-gradient(115deg,#f8edda,#fff7e9 60%,#e8f1df);border:1px solid #ebddc8;border-radius:28px;box-shadow:var(--shadow)}.welcome h1{font-size:42px!important;margin:8px 0}.welcome p{font-size:17px;color:#796d62}.eyebrow{font:700 11px var(--number);letter-spacing:2px;color:#8b9d70}.welcome-stickers{color:#d69c65;font-size:20px}.welcome-art{font-size:35px;line-height:1.7;transform:rotate(-4deg);padding:16px 28px;background:rgba(255,252,246,.46);border-radius:48%}
-.scene-row{gap:12px;margin:4px 0 18px}.scene-card button,button.scene-card{min-height:70px!important;border:1px solid #eadfce!important;border-radius:20px!important;box-shadow:var(--shadow)!important;font-size:16px!important;transition:transform .2s,box-shadow .2s!important}.scene-card:hover{transform:translateY(-3px)}.peach{background:#fff0e9!important}.green{background:#edf4e7!important}.yellow{background:#fff6dc!important}.purple{background:#f2eef8!important}.blue{background:#edf6fa!important}.pink{background:#fbecef!important}
-.paper-card{background:var(--paper)!important;border:1px solid #eadfce!important;border-radius:22px!important;box-shadow:var(--shadow)!important;padding:14px!important}.main-layout{align-items:stretch}.side-panel{min-width:240px}.chat-panel{min-width:0}.side-panel textarea,.side-panel input{border-radius:16px!important;background:#fffefa!important}.chat-panel #chatbot{border:0!important;background:transparent!important}.chat-panel #user-input textarea{border:1px solid #d9cbb9!important;border-radius:19px!important;background:#fffefa!important;padding:15px!important;font-family:var(--hand)!important}.primary-button,.confirm-button,.cancel-button,.history-button{border:0!important;border-radius:16px!important;min-height:44px!important;font-weight:700!important;transition:transform .15s,filter .15s!important}.primary-button,.confirm-button{background:var(--green)!important;color:#fff!important}.cancel-button{background:var(--pink)!important;color:#704b43!important}.history-button{background:var(--blue)!important;color:#3e5968!important}.primary-button:hover,.confirm-button:hover,.cancel-button:hover,.history-button:hover{transform:scale(1.02);filter:saturate(1.08)}
-button{font-family:var(--hand)!important}.label-wrap span,.prose{color:var(--ink)!important}.message{animation:paper-in .22s ease-out}.chatbot .message.user,.message.user{background:#edf4e7!important;border-radius:18px!important}.chatbot .message.bot,.message.bot{background:var(--paper)!important;border:1px solid #eee2d3!important;border-radius:18px!important}.history-button{margin-top:6px}#saved-plans{border-radius:18px!important}
-@keyframes paper-in{from{opacity:.65;transform:translateY(4px)}to{opacity:1;transform:translateY(0)}}
-@media(max-width:760px){.gradio-container{padding:10px!important}.topbar{flex-wrap:wrap}.topbar nav{width:100%;margin:4px 0}.welcome{padding:24px;min-height:155px}.welcome h1{font-size:32px!important}.welcome-art{font-size:23px;padding:8px}.scene-row{flex-wrap:wrap}.scene-card{min-width:42%!important}.main-layout{flex-direction:column}.side-panel{order:2}.chat-panel{order:1}}
-@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;transition-duration:.01ms!important;scroll-behavior:auto!important}}
+/* =========================================================================
+   故事小本子 · 童趣手绘风 Gradio 主题 v2
+   ========================================================================= */
 
-/* Override Gradio theme tokens as well as component surfaces, including dark-mode defaults. */
-:root,.gradio-container{--body-background-fill:#FFF5E8!important;--background-fill-primary:#FFFCF6!important;--background-fill-secondary:#F7F0E5!important;--block-background-fill:#FFFCF6!important;--block-label-background-fill:#FFFCF6!important;--input-background-fill:#FFFEFA!important;--input-background-fill-hover:#FFFFFF!important;--input-border-color:#D9CBB9!important;--body-text-color:#554B43!important;--body-text-color-subdued:#796D62!important;--block-label-text-color:#554B43!important;--input-text-color:#554B43!important;--button-secondary-background-fill:#F7F0E5!important;--button-secondary-text-color:#554B43!important;color:#554B43!important}
-.gradio-container,.gradio-container main,.gradio-container .main,.gradio-container .wrap,.gradio-container .block,.gradio-container .form,.gradio-container .panel,.gradio-container .contain,.gradio-container .gap{background-color:transparent!important;color:#554B43!important}
-.gradio-container input,.gradio-container textarea,.gradio-container select,.gradio-container [contenteditable="true"],.gradio-container pre,.gradio-container code{background:#FFFEFA!important;color:#554B43!important;border-color:#D9CBB9!important;caret-color:#554B43!important;-webkit-text-fill-color:#554B43!important}
-.gradio-container input::placeholder,.gradio-container textarea::placeholder{color:#95877C!important;-webkit-text-fill-color:#95877C!important;opacity:1!important}
-.gradio-container label,.gradio-container label span,.gradio-container .wrap span,.gradio-container .markdown-text,.gradio-container .prose,.gradio-container p,.gradio-container li,.gradio-container h1,.gradio-container h2,.gradio-container h3{color:#554B43!important}
-.gradio-container [data-testid=" chatbot"]{background:transparent!important}
-.gradio-container [data-testid="user"]{background:#EDF4E7!important;color:#554B43!important;border:1px solid #DCE8D3!important}
-.gradio-container [data-testid="bot"]{background:#FFFCF6!important;color:#554B43!important;border:1px solid #EEE2D3!important}
-.gradio-container button{color:#554B43!important}
-.gradio-container button.primary-button,.gradio-container button.confirm-button{color:#FFFFFF!important}
-.gradio-container #debug-info textarea{background:#FFFEFA!important;color:#554B43!important}
-.gradio-container #user-input textarea{background:#FFFEFA!important;color:#554B43!important;font-size:16px!important}
+/* 霞鹜文楷（含 400 / 700 两档，标题才有真正的粗笔锋；国内访问慢可换自托管 woff2） */
+@import url("https://cdn.jsdelivr.net/npm/lxgw-wenkai-webfont@1.7.0/style.css");
+/* Nunito 只用于数字/英文小标签，按字重单独引入，失败也不影响中文 */
+@import url("https://cdn.jsdelivr.net/npm/@fontsource/nunito@5.0.0/400.css");
+@import url("https://cdn.jsdelivr.net/npm/@fontsource/nunito@5.0.0/700.css");
 
-/* Force a warm canvas even when Gradio/browser selects its dark theme. */
-html,body,body.dark,#root,.gradio-container,.gradio-container.dark,
-.gradio-container .gradio-app,.gradio-container .main,.gradio-container main{
-  background:#FFF5E8!important;background-color:#FFF5E8!important;color:#554B43!important;
-  --body-background-fill:#FFF5E8!important;--background-fill-primary:#FFFCF6!important;
-  --background-fill-secondary:#F7F0E5!important;--block-background-fill:#FFFCF6!important;
-  --input-background-fill:#FFFEFA!important;--body-text-color:#554B43!important;
-  --block-label-text-color:#554B43!important;--input-text-color:#554B43!important;
+:root {
+  color-scheme: light; /* 强制浅色，避免原生控件跟着系统走深色 */
+
+  /* —— 纸张与墨色 —— */
+  --cream: #FFF6E9;
+  --paper: #FFFDF8;
+  --paper2: #F7F0E4;
+  --ink: #5A4E45;
+  --ink-soft: #7E6F62;
+  --ink-line: #C9B79E;      /* 手绘描边色 */
+  --ink-line-soft: #E2D3BC;
+
+  /* —— 低饱和亮色（同色系里"深一号"专门给文字用） —— */
+  --green: #A6C68C;  --green-soft: #EDF4E6;  --green-deep: #2F4025;
+  --pink: #F7BFAE;   --pink-soft: #FDECE6;   --pink-deep: #7A4238;
+  --yellow: #F7D98F; --yellow-soft: #FFF6DC;  --yellow-deep: #6B5320;
+  --blue: #B0D4E6;   --blue-soft: #EDF6FB;   --blue-deep: #2F4E5D;
+  --purple: #CBBEE0; --purple-soft: #F3EFF9;  --purple-deep: #4F4068;
+  --peach: #FBD3B8;  --peach-soft: #FFF0E6;   --peach-deep: #7A4B32;
+
+  /* —— 阴影：一层"纸片厚度"+ 一层柔光，代替原来的纯模糊阴影 —— */
+  --shadow: 0 3px 0 #E0CFB6, 0 10px 22px -12px rgba(120, 96, 68, .42);
+  --shadow-sm: 0 2px 0 #E0CFB6, 0 6px 14px -10px rgba(120, 96, 68, .35);
+
+  /* —— 歪圆角：四个角半径故意写得不一样，像手剪出来的 —— */
+  --r-card: 26px 32px 24px 34px / 34px 24px 32px 26px;
+  --r-btn: 18px 24px 20px 26px / 26px 20px 24px 18px;
+  --r-bubble: 20px 26px 18px 28px / 26px 18px 26px 20px;
+
+  /* —— 字体：文楷带手写笔锋，数字用 Nunito，失败时一起回退 —— */
+  --hand: 'LXGW WenKai', 'Xiaolai SC', 'Kaiti SC', 'STKaiti', 'KaiTi', serif;
+  --number: 'Nunito', 'LXGW WenKai', 'Kaiti SC', 'KaiTi', sans-serif;
+
+  /* —— 纸纹颗粒（内联 SVG 噪点，低透明度） —— */
+  --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='180' height='180' filter='url(%23n)' opacity='.055'/%3E%3C/svg%3E");
 }
+
+/* ---------------------------------------------------------------- 画布 */
+
+html, body {
+  background-color: var(--cream) !important;
+  color: var(--ink) !important;
+  font-family: var(--hand) !important;
+  overflow-x: hidden;
+}
+
+/* 奶油纸 + 点阵纸（点很淡，只作为氛围） */
+body, .gradio-container {
+  background-color: var(--cream) !important;
+  background-image:
+    var(--grain),
+    radial-gradient(circle, rgba(147, 116, 82, .13) 1.1px, transparent 1.3px);
+  background-size: 180px 180px, 24px 24px;
+  background-attachment: fixed, fixed;
+  color: var(--ink) !important;
+  font-family: var(--hand) !important;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+.gradio-container {
+  max-width: 1280px !important;
+  margin: auto !important;
+  padding: 18px 26px 44px !important;
+}
+
+h1, h2, h3, h4 {
+  color: var(--ink) !important;
+  font-family: var(--hand) !important;
+  letter-spacing: .02em;
+  line-height: 1.35;
+}
+p, li { line-height: 1.9; }
+
+::selection { background: var(--yellow); color: var(--ink); }
+
+*::-webkit-scrollbar { width: 10px; height: 10px; }
+*::-webkit-scrollbar-track { background: transparent; }
+*::-webkit-scrollbar-thumb {
+  background: #DCCBB4;
+  border: 2px solid transparent;
+  background-clip: padding-box;
+  border-radius: 99px;
+}
+*::-webkit-scrollbar-thumb:hover { background: #CBB79B; background-clip: padding-box; }
+
+/* ---------------------------------------------------------------- 顶栏 */
+
+.site-header { margin-bottom: 18px; }
+
+.topbar {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 20px;
+  background: rgba(255, 253, 248, .92) !important;
+  background-image: var(--grain) !important;
+  background-size: 180px 180px !important;
+  border: 1.7px solid var(--ink-line) !important;
+  border-width: 1.6px 1.9px 1.8px 1.5px !important;
+  border-radius: 22px 30px 24px 28px / 28px 22px 30px 24px !important;
+  box-shadow: var(--shadow) !important;
+}
+
+/* 顶栏左上角贴一小条纸胶带 */
+.topbar::before {
+  content: "";
+  position: absolute;
+  top: -9px;
+  left: 34px;
+  width: 52px;
+  height: 16px;
+  background: rgba(247, 217, 143, .66);
+  border-left: 1px dashed rgba(158, 126, 84, .3);
+  border-right: 1px dashed rgba(158, 126, 84, .3);
+  border-radius: 3px;
+  rotate: -3deg;
+  pointer-events: none;
+}
+
+.brand-mark { font-size: 28px; rotate: -6deg; }
+.brand-name { font-size: 22px; font-weight: 700; }
+.brand-name span { font-size: 13px; color: var(--ink-soft); margin-left: 8px; letter-spacing: .04em; }
+
+.topbar nav {
+  margin-left: auto;
+  padding: 4px 14px;
+  color: #587046;
+  font-size: 15px;
+  border: 1.4px dashed #BFD3AE;
+  border-radius: 999px 999px 999px 999px / 22px 20px 22px 20px;
+  background: rgba(237, 244, 230, .8);
+}
+
+/* ---------------------------------------------------------------- 欢迎区 */
+
+.welcome {
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 18px;
+  min-height: 188px;
+  padding: 30px 42px;
+  margin: 20px 0 22px;
+  border: 1.8px solid var(--ink-line) !important;
+  border-width: 1.7px 2px 1.9px 1.6px;
+  border-radius: 34px 42px 36px 44px / 42px 34px 44px 36px !important;
+  background-color: #FDF4E4;
+  background-image:
+    var(--grain),
+    radial-gradient(70% 130% at 4% 8%, #FFEFD3 0%, rgba(255, 239, 211, 0) 62%),
+    radial-gradient(62% 120% at 97% 94%, #E2F0D8 0%, rgba(226, 240, 216, 0) 64%),
+    radial-gradient(52% 100% at 80% 4%, #FDECE4 0%, rgba(253, 236, 228, 0) 68%);
+  background-size: 180px 180px, auto, auto, auto;
+  background-repeat: repeat, no-repeat, no-repeat, no-repeat;
+  box-shadow: var(--shadow) !important;
+}
+
+/* 缝线内框 */
+.welcome::after {
+  content: "";
+  position: absolute;
+  inset: 11px;
+  border: 1.5px dashed rgba(139, 112, 82, .3);
+  border-radius: 26px 34px 28px 36px / 34px 26px 36px 28px;
+  pointer-events: none;
+}
+
+/* 右上角一条纸胶带 */
+.welcome::before {
+  content: "";
+  position: absolute;
+  top: -7px;
+  right: 46px;
+  width: 66px;
+  height: 18px;
+  background: rgba(247, 191, 174, .55);
+  border-left: 1px dashed rgba(158, 126, 84, .28);
+  border-right: 1px dashed rgba(158, 126, 84, .28);
+  border-radius: 3px;
+  rotate: 5deg;
+  z-index: 1;
+  pointer-events: none;
+}
+
+.welcome-copy, .welcome-art { z-index: 2; }
+
+.welcome h1 {
+  position: relative;
+  isolation: isolate;
+  display: inline-block;
+  font-size: 42px !important;
+  margin: 8px 0;
+}
+
+/* 手绘马克笔高亮：标题下方一笔歪歪的黄条 */
+.welcome h1::after {
+  content: "";
+  position: absolute;
+  left: -1.5%;
+  right: -1.5%;
+  bottom: 4px;
+  height: 14px;
+  background: rgba(247, 217, 143, .62);
+  border-radius: 8px 16px 10px 18px / 14px 8px 16px 10px;
+  rotate: -.8deg;
+  z-index: -1;
+}
+
+.eyebrow {
+  font: 700 11px var(--number) !important;
+  letter-spacing: 2.4px;
+  color: #687C4F;
+}
+
+.welcome p { font-size: 17px; color: var(--ink-soft); }
+
+.welcome-stickers {
+  color: #C88A50;
+  font-size: 20px;
+  letter-spacing: .22em;
+}
+
+.welcome-art {
+  position: relative;
+  font-size: 30px;
+  line-height: 1.7;
+  padding: 14px 22px;
+  background: rgba(255, 253, 248, .78);
+  border: 1.6px dashed rgba(142, 175, 123, .55);
+  border-radius: 44% 56% 52% 48% / 50% 46% 54% 50%;
+  rotate: -4deg;
+  box-shadow: 0 3px 0 #E6D8C2, 0 12px 22px -14px rgba(120, 96, 68, .5);
+  animation: floaty 4.2s ease-in-out infinite alternate;
+}
+
+/* 贴纸上方也贴一小条胶带 */
+.welcome-art::before {
+  content: "";
+  position: absolute;
+  top: -12px;
+  left: 50%;
+  width: 46px;
+  height: 15px;
+  translate: -50% 0;
+  rotate: 4deg;
+  background: rgba(176, 212, 230, .62);
+  border-left: 1px dashed rgba(158, 126, 84, .28);
+  border-right: 1px dashed rgba(158, 126, 84, .28);
+  border-radius: 3px;
+  pointer-events: none;
+}
+
+@keyframes floaty {
+  from { translate: 0 2px; rotate: -3deg; }
+  to   { translate: 0 -5px; rotate: -5deg; }
+}
+
+/* ---------------------------------------------------------------- 场景卡 */
+
+.scene-row { gap: 14px; margin: 6px 0 20px; }
+
+.scene-card,
+button.scene-card,
+.scene-card button {
+  position: relative;
+  overflow: visible;
+  min-height: 74px !important;
+  padding: 12px 14px !important;
+  border: 1.7px solid var(--ink-line) !important;
+  border-width: 1.6px 1.9px 1.7px 1.5px !important;
+  border-radius: var(--r-btn) !important;
+  box-shadow: var(--shadow-sm) !important;
+  font-size: 16px !important;
+  font-family: var(--hand) !important;
+  color: var(--ink) !important;
+  background-image: var(--grain) !important;
+  background-size: 180px 180px !important;
+  translate: 0 0;
+  transition: translate .2s ease, box-shadow .2s ease, filter .2s ease !important;
+  --tape: rgba(247, 217, 143, .66);
+}
+
+/* 顶部纸胶带 */
+.scene-card::before,
+button.scene-card::before,
+.scene-card button::before {
+  content: "";
+  position: absolute;
+  top: -8px;
+  left: 50%;
+  width: 42px;
+  height: 15px;
+  translate: -50% 0;
+  rotate: -3deg;
+  background: var(--tape);
+  border-left: 1px dashed rgba(158, 126, 84, .28);
+  border-right: 1px dashed rgba(158, 126, 84, .28);
+  border-radius: 3px;
+  pointer-events: none;
+}
+
+.scene-card:hover,
+button.scene-card:hover,
+.scene-card button:hover {
+  translate: 0 -3px;
+  box-shadow: 0 5px 0 #E0CFB6, 0 14px 20px -12px rgba(120, 96, 68, .42) !important;
+  filter: saturate(1.06);
+}
+
+.scene-card:active,
+button.scene-card:active,
+.scene-card button:active {
+  translate: 0 2px;
+  box-shadow: 0 0 0 #E0CFB6, 0 3px 8px -6px rgba(120, 96, 68, .4) !important;
+}
+
+/* 每张卡片歪一点点，胶带换个颜色 */
+.peach { background-color: var(--peach-soft) !important;  --tape: rgba(247, 191, 174, .6);  rotate: -.7deg; }
+.green { background-color: var(--green-soft) !important;  --tape: rgba(166, 198, 140, .6);  rotate: .6deg; }
+.yellow { background-color: var(--yellow-soft) !important; --tape: rgba(247, 217, 143, .7);  rotate: -.4deg; }
+.purple { background-color: var(--purple-soft) !important; --tape: rgba(203, 190, 224, .6); rotate: .7deg; }
+.blue { background-color: var(--blue-soft) !important;     --tape: rgba(176, 212, 230, .6); rotate: -.6deg; }
+.pink { background-color: var(--pink-soft) !important;     --tape: rgba(247, 191, 174, .65); rotate: .5deg; }
+
+/* ---------------------------------------------------------------- 纸卡 */
+
+.paper-card {
+  position: relative;
+  padding: 16px !important;
+  border: 1.7px solid var(--ink-line) !important;
+  border-width: 1.6px 1.9px 1.8px 1.5px !important;
+  border-radius: var(--r-card) !important;
+  background-color: var(--paper) !important;
+  /* 颗粒 + 横格线 + 左侧"笔记本页边线" */
+  background-image:
+    var(--grain),
+    linear-gradient(90deg, transparent 12px, rgba(226, 150, 140, .2) 12px, rgba(226, 150, 140, .2) 13.5px, transparent 13.5px),
+    repeating-linear-gradient(0deg, transparent 0 31px, rgba(190, 168, 142, .14) 31px 32px) !important;
+  background-size: 180px 180px, auto, auto !important;
+  background-repeat: repeat, no-repeat, repeat !important;
+  box-shadow: var(--shadow) !important;
+  color: var(--ink) !important;
+}
+
+.main-layout { align-items: stretch; gap: 16px; }
+.side-panel { min-width: 240px; }
+.chat-panel { min-width: 0; }
+
+/* ---------------------------------------------------------------- 输入区 */
+
+.side-panel textarea,
+.side-panel input,
+.gradio-container input[type="text"],
+.gradio-container input[type="number"] {
+  padding: 12px 14px !important;
+  border: 1.6px solid #CDBBA4 !important;
+  border-radius: 16px 20px 18px 22px / 20px 18px 22px 16px !important;
+  background: #FFFEFA !important;
+  background-image: var(--grain) !important;
+  background-size: 180px 180px !important;
+  color: var(--ink) !important;
+  font-family: var(--hand) !important;
+  font-size: 15px !important;
+  line-height: 1.7 !important;
+}
+
+.chat-panel #user-input textarea {
+  padding: 15px 16px !important;
+  border: 1.7px solid #CDBBA4 !important;
+  border-radius: 19px 24px 21px 26px / 24px 21px 26px 19px !important;
+  background: #FFFEFA !important;
+  background-image: var(--grain) !important;
+  background-size: 180px 180px !important;
+  color: var(--ink) !important;
+  font-family: var(--hand) !important;
+  font-size: 16px !important;
+  line-height: 1.75 !important;
+  box-shadow: inset 0 2px 0 rgba(201, 183, 158, .22) !important;
+}
+
+.side-panel textarea:focus,
+.chat-panel #user-input textarea:focus {
+  border-color: #9CBB84 !important;
+  box-shadow: 0 0 0 3px rgba(166, 198, 140, .32), inset 0 2px 0 rgba(201, 183, 158, .18) !important;
+}
+
+.gradio-container input::placeholder,
+.gradio-container textarea::placeholder {
+  color: #A2937F !important;
+  -webkit-text-fill-color: #A2937F !important;
+  opacity: 1 !important;
+}
+
+/* ---------------------------------------------------------------- 按钮 */
+
+/* 先给 Gradio 自带的各种小按钮兜底（复制、清空、下拉箭头等） */
+.gradio-container button {
+  font-family: var(--hand) !important;
+  color: var(--ink) !important;
+  border-radius: 14px 18px 16px 20px / 18px 16px 20px 14px !important;
+}
+
+.gradio-container a { color: #4A6B35 !important; }
+
+.gradio-container .primary-button,
+.gradio-container .confirm-button,
+.gradio-container .cancel-button,
+.gradio-container .history-button {
+  border: 2px solid #B9A68B !important;
+  border-width: 1.9px 2.1px 2px 1.8px !important;
+  border-radius: var(--r-btn) !important;
+  min-height: 46px !important;
+  font-weight: 700 !important;
+  font-family: var(--hand) !important;
+  font-size: 16px !important;
+  letter-spacing: .03em;
+  background-image: var(--grain) !important;
+  background-size: 180px 180px !important;
+  box-shadow: 0 3px 0 #D9C7AC, 0 8px 14px -10px rgba(120, 96, 68, .4) !important;
+  translate: 0 0;
+  transition: translate .14s ease, box-shadow .14s ease, filter .14s ease !important;
+}
+
+/* 主操作：粉彩绿 + 深墨绿字（比"浅绿底白字"清楚得多） */
+.gradio-container .primary-button,
+.gradio-container .confirm-button {
+  background-color: var(--green) !important;
+  color: var(--green-deep) !important;
+}
+
+.gradio-container .cancel-button {
+  background-color: var(--pink) !important;
+  color: var(--pink-deep) !important;
+}
+
+.gradio-container .history-button {
+  background-color: var(--blue) !important;
+  color: var(--blue-deep) !important;
+}
+
+.gradio-container .primary-button:hover,
+.gradio-container .confirm-button:hover,
+.gradio-container .cancel-button:hover,
+.gradio-container .history-button:hover {
+  translate: 0 -2px;
+  filter: saturate(1.08) brightness(1.03);
+  box-shadow: 0 5px 0 #D9C7AC, 0 12px 18px -12px rgba(120, 96, 68, .45) !important;
+}
+
+/* 按下去：像贴纸被按平 */
+.gradio-container .primary-button:active,
+.gradio-container .confirm-button:active,
+.gradio-container .cancel-button:active,
+.gradio-container .history-button:active {
+  translate: 0 2px;
+  box-shadow: 0 1px 0 #D9C7AC, 0 4px 8px -6px rgba(120, 96, 68, .4) !important;
+}
+
+.gradio-container button:disabled,
+.gradio-container button[disabled] {
+  background-color: #EFE7DA !important;
+  color: #A2937F !important;
+  border-color: #DDD0BC !important;
+  box-shadow: none !important;
+  translate: 0 0;
+  filter: none;
+  cursor: not-allowed;
+}
+
+/* 焦点环：深绿实线，键盘可见 */
+.gradio-container button:focus-visible,
+.gradio-container textarea:focus-visible,
+.gradio-container input:focus-visible,
+.gradio-container select:focus-visible,
+.gradio-container [tabindex]:focus-visible {
+  outline: 3px solid rgba(85, 123, 66, .9) !important;
+  outline-offset: 3px !important;
+  border-radius: 16px !important;
+}
+
+/* ---------------------------------------------------------------- 聊天 */
+
+.chat-panel #chatbot {
+  background-color: rgba(247, 240, 228, .78) !important;
+  background-image: var(--grain) !important;
+  background-size: 180px 180px !important;
+  border: 1.7px dashed #CDBBA4 !important;
+  border-radius: 22px 28px 24px 30px / 28px 22px 30px 24px !important;
+  padding: 12px !important;
+}
+
+.chat-panel #chatbot [data-testid="chatbot"] { background: transparent !important; }
+
+/* 消息气泡：纸片感，用户侧是绿叶色便签，机器人侧是白纸 */
+.gradio-container [data-testid="user"],
+.gradio-container .message.user {
+  background: var(--green-soft) !important;
+  background-image: var(--grain) !important;
+  background-size: 180px 180px !important;
+  color: var(--ink) !important;
+  border: 1.6px solid #C6D8B8 !important;
+  border-radius: var(--r-bubble) !important;
+  box-shadow: 0 2px 0 #DDE7D3, 0 6px 12px -10px rgba(90, 110, 70, .5) !important;
+  padding: 10px 14px !important;
+  line-height: 1.85 !important;
+}
+
+.gradio-container [data-testid="bot"],
+.gradio-container .message.bot {
+  background: var(--paper) !important;
+  background-image: var(--grain) !important;
+  background-size: 180px 180px !important;
+  color: var(--ink) !important;
+  border: 1.6px solid #EBDFCD !important;
+  border-radius: var(--r-bubble) !important;
+  box-shadow: 0 2px 0 #EFE3D2, 0 8px 16px -12px rgba(120, 96, 68, .5) !important;
+  padding: 10px 14px !important;
+  line-height: 1.9 !important;
+}
+
+.gradio-container .message { animation: paper-in .26s ease-out both; }
+
+@keyframes paper-in {
+  from { opacity: .6; translate: 0 5px; }
+  to   { opacity: 1; translate: 0 0; }
+}
+
+/* 气泡里的代码 / 引用 */
+.gradio-container pre,
+.gradio-container code {
+  background: var(--paper2) !important;
+  color: var(--ink) !important;
+  border: 1px solid #E4D7C4 !important;
+  border-radius: 12px 14px 12px 16px !important;
+  font-family: ui-monospace, 'SFMono-Regular', Menlo, monospace !important;
+  font-size: .92em !important;
+}
+.gradio-container pre { padding: 10px 12px !important; }
+.gradio-container blockquote {
+  margin: 10px 0;
+  padding: 9px 14px;
+  border-left: 4px solid rgba(238, 203, 122, .9) !important;
+  border-radius: 0 14px 16px 0 !important;
+  background: rgba(255, 246, 220, .6) !important;
+  color: var(--ink) !important;
+}
+
+/* 历史记录列表 */
+#saved-plans { border-radius: 18px !important; }
+#saved-plans li,
+#saved-plans .item,
+#saved-plans button {
+  border-radius: 14px 18px 16px 20px !important;
+  border: 1.4px dashed #DDCDB6 !important;
+  background: transparent !important;
+  color: var(--ink) !important;
+  font-family: var(--hand) !important;
+}
+#saved-plans li:hover,
+#saved-plans button:hover {
+  background: var(--yellow-soft) !important;
+  border-color: var(--yellow) !important;
+}
+
+/* ---------------------------------------------------------------- 其他 Gradio 部件 */
+
 .gradio-container [data-testid="block-label"],
-.gradio-container #debug-info label,
-.gradio-container #user-input label,
-.gradio-container label span{
-  color:#554B43!important;background:transparent!important;
-}
-.gradio-container #debug-info textarea,.gradio-container #user-input textarea{
-  background:#FFFEFA!important;color:#554B43!important;
-  border:1.5px solid #CDBBA4!important;box-shadow:inset 0 0 0 3px #F8F0E4!important;
+.gradio-container label,
+.gradio-container label span {
+  color: var(--ink) !important;
+  background: transparent !important;
+  font-family: var(--hand) !important;
 }
 
-/* Storybook notebook details: ink outlines, stitched routes and paper tape. */
-.welcome,.paper-card,.scene-card button{
-  border:1.5px solid #D9C8B2!important;position:relative;
+.gradio-container select,
+.gradio-container .wrap-inner,
+.gradio-container [data-testid="dropdown"] {
+  border-radius: 14px 18px 16px 20px !important;
 }
-.welcome:after{
-  content:"";position:absolute;inset:10px;border:1px dashed rgba(139,112,82,.32);
-  border-radius:22px;pointer-events:none;
+
+.gradio-container [role="tab"] {
+  border-radius: 14px 14px 0 0 !important;
+  border-bottom: 2px dashed #DDCDB6 !important;
+  color: var(--ink-soft) !important;
+  font-family: var(--hand) !important;
 }
-.welcome-copy,.welcome-art{z-index:1}
-.welcome-art{outline:2px dashed rgba(142,175,123,.58);outline-offset:5px}
-.scene-card button:before{
-  content:"";position:absolute;left:14px;top:9px;width:30px;height:7px;
-  background:rgba(245,213,139,.62);transform:rotate(-8deg);border-radius:2px;
+.gradio-container [role="tab"][aria-selected="true"] {
+  color: var(--ink) !important;
+  background: var(--yellow-soft) !important;
+  border-bottom: 2px solid var(--yellow) !important;
 }
-.paper-card{background-image:repeating-linear-gradient(0deg,transparent 0,transparent 31px,rgba(195,174,149,.10) 32px)!important}
-.chat-panel #chatbot{background-color:rgba(247,240,229,.72)!important;border:1px dashed #CDBBA4!important;border-radius:18px!important}
-.chat-panel #user-input textarea:focus,.side-panel textarea:focus{border-color:#8EAF7B!important;box-shadow:0 0 0 3px rgba(142,175,123,.22)!important}
-.gradio-container button.primary-button,.gradio-container button.confirm-button{background:#8EAF7B!important;color:#fff!important}
-.gradio-container button.cancel-button{background:#F2B5A7!important;color:#554B43!important}
-.gradio-container button.history-button{background:#A8CDE0!important;color:#3E5968!important}
+
+.gradio-container [data-testid="toast-body"],
+.gradio-container .toast-body {
+  background: var(--paper) !important;
+  color: var(--ink) !important;
+  border: 1.6px dashed var(--ink-line) !important;
+  border-radius: 16px 20px 18px 22px !important;
+  box-shadow: var(--shadow-sm) !important;
+  font-family: var(--hand) !important;
+}
+
+/* 加载中的小提示：保留原色，但换成粉彩 */
+.gradio-container .progress-bar,
+.gradio-container [data-testid="loader"] { color: var(--green) !important; }
+
+/* ---------------------------------------------------------------- 响应式 */
+
+@media (max-width: 760px) {
+  .gradio-container { padding: 12px 12px 32px !important; }
+  .topbar { flex-wrap: wrap; padding: 10px 14px; }
+  .topbar::before { left: 20px; }
+  .topbar nav { width: 100%; margin: 4px 0; text-align: center; }
+  .welcome { padding: 24px; min-height: 155px; gap: 10px; }
+  .welcome h1 { font-size: 30px !important; }
+  .welcome h1::after { height: 10px; bottom: 2px; }
+  .welcome p { font-size: 15px; }
+  .welcome-art { font-size: 22px; padding: 8px 12px; }
+  .welcome::before { right: 20px; width: 48px; }
+  .scene-row { flex-wrap: wrap; }
+  /* 太窄时藏掉贴纸，标题才有完整宽度 */
+  .welcome-art { display: none; }
+  .welcome { align-items: flex-start; }
+  .scene-card, button.scene-card, .scene-card button { flex: 1 1 42% !important; min-width: 42% !important; }
+  /* 小屏关掉歪斜，避免横向溢出 */
+  .peach, .green, .yellow, .purple, .blue, .pink { rotate: 0deg; }
+  .main-layout { flex-direction: column; }
+  .side-panel { order: 2; }
+  .chat-panel { order: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: .01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: .01ms !important;
+    scroll-behavior: auto !important;
+  }
+  .welcome-art { animation: none; }
+}
+
+/* ---------------------------------------------------------------- Gradio 变量兜底
+   直接改主题变量，比逐个组件写 !important 更稳；同时覆盖深色主题默认值。 */
+
+html, body, .gradio-container, .gradio-container.dark, .gradio-container .main, .gradio-container main {
+  --body-background-fill: #FFF6E9;
+  --background-fill-primary: #FFFDF8;
+  --background-fill-secondary: #F7F0E4;
+  --block-background-fill: #FFFDF8;
+  --block-border-color: #E2D3BC;
+  --block-border-width: 1px;
+  --block-radius: 22px;
+  --block-label-background-fill: transparent;
+  --block-label-text-color: #5A4E45;
+  --block-info-text-color: #7E6F62;
+  --panel-background-fill: transparent;
+  --input-background-fill: #FFFEFA;
+  --input-background-fill-hover: #FFFFFF;
+  --input-background-fill-focus: #FFFEFA;
+  --input-border-color: #CDBBA4;
+  --input-border-color-focus: #9CBB84;
+  --input-radius: 16px;
+  --input-text-color: #5A4E45;
+  --input-placeholder-color: #A2937F;
+  --body-text-color: #5A4E45;
+  --body-text-color-subdued: #7E6F62;
+  --border-color-primary: #E2D3BC;
+  --border-color-accent: #C9B79E;
+  --color-accent: #8EAF7B;
+  --color-accent-soft: #EDF4E6;
+  --link-text-color: #4A6B35;
+  --button-primary-background-fill: #A6C68C;
+  --button-primary-background-fill-hover: #B3D19B;
+  --button-primary-border-color: #B9A68B;
+  --button-primary-text-color: #2F4025;
+  --button-secondary-background-fill: #F7F0E4;
+  --button-secondary-background-fill-hover: #EFE6D6;
+  --button-secondary-border-color: #C9B79E;
+  --button-secondary-text-color: #5A4E45;
+  --button-cancel-background-fill: #F7BFAE;
+  --button-cancel-background-fill-hover: #F9CDBF;
+  --button-cancel-text-color: #7A4238;
+  --shadow-drop: 0 3px 0 #E0CFB6;
+  --shadow-drop-lg: 0 10px 22px -12px rgba(120, 96, 68, .42);
+  color-scheme: light;
+  color: #5A4E45;
+}
+
+/* 原生控件（勾选框、滑块等）跟着主题色走 */
+.gradio-container input[type="checkbox"],
+.gradio-container input[type="radio"],
+.gradio-container input[type="range"] { accent-color: #8EAF7B; }

@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import Any, Literal
+from typing import Any
 
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import SystemMessage, HumanMessage, AIMessage
@@ -471,7 +471,7 @@ def extract_tasks_node(
             if (
                 "tasks" in edit_intent.targets
                 or "all" in edit_intent.targets
-            ):
+            ) and not result.tasks:
                 raise ValueError("修改后没有识别到有效任务")
 
         except Exception:
