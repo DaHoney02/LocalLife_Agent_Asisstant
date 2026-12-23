@@ -35,8 +35,7 @@ class PlanRepository:
         """创建计划表，并兼容旧版本数据库结构。"""
 
         with self.connection_factory() as connection:
-            connection.execute(
-                """
+            connection.execute("""
                 CREATE TABLE IF NOT EXISTS plans (
                     plan_id TEXT PRIMARY KEY,
                     session_id TEXT NOT NULL,
@@ -51,18 +50,17 @@ class PlanRepository:
                     is_current INTEGER NOT NULL DEFAULT 1,
                     edit_reason TEXT
                 )
-                """
-            )
+            """)
 
-            # 获取当前数据库已有字段。
+            # 第一步：先读取当前表结构。
             columns = {
-                row[1]
+                row["name"]
                 for row in connection.execute(
                     "PRAGMA table_info(plans)"
-                )
+                ).fetchall()
             }
 
-            # 第一步：补齐旧数据库缺失字段。
+            # 第二步：先补齐旧表缺失字段。
             migrations = {
                 "content_hash": "TEXT",
                 "root_plan_id": "TEXT",
@@ -78,22 +76,61 @@ class PlanRepository:
                         f"ALTER TABLE plans ADD COLUMN {name} {definition}"
                     )
 
-            # 第二步：字段补齐后，再回填历史数据。
-            connection.execute(
-                """
+            # 第三步：字段存在后，再回填根计划 ID。
+            connection.execute("""
                 UPDATE plans
                 SET root_plan_id = plan_id
                 WHERE root_plan_id IS NULL
-                """
-            )
+            """)
 
-            # 第三步：创建查询索引。
-            connection.execute(
-                """
-                CREATE INDEX IF NOT EXISTS idx_plans_session_created
+            # 第四步：检查版本数据是否满足唯一性要求。
+            duplicate_versions = connection.execute("""
+                SELECT session_id, root_plan_id, version, COUNT(*) AS total
+                FROM plans
+                GROUP BY session_id, root_plan_id, version
+                HAVING COUNT(*) > 1
+                LIMIT 1
+            """).fetchone()
+
+            if duplicate_versions:
+                raise RuntimeError(
+                    "计划数据库存在重复版本记录，请先修复历史数据"
+                )
+
+            duplicate_current = connection.execute("""
+                SELECT session_id, root_plan_id, COUNT(*) AS total
+                FROM plans
+                WHERE is_current = 1
+                GROUP BY session_id, root_plan_id
+                HAVING COUNT(*) > 1
+                LIMIT 1
+            """).fetchone()
+
+            if duplicate_current:
+                raise RuntimeError(
+                    "计划数据库存在多个当前版本，请先修复历史数据"
+                )
+
+            # 第五步：建立数据库层面的唯一性约束。
+            connection.execute("""
+                CREATE UNIQUE INDEX IF NOT EXISTS
+                idx_plans_root_version
+                ON plans(session_id, root_plan_id, version)
+            """)
+
+            connection.execute("""
+                CREATE UNIQUE INDEX IF NOT EXISTS
+                idx_plans_single_current
+                ON plans(session_id, root_plan_id)
+                WHERE is_current = 1
+            """)
+
+            # 第六步：建立历史查询索引。
+            connection.execute("""
+                CREATE INDEX IF NOT EXISTS
+                idx_plans_session_created
                 ON plans(session_id, created_at DESC)
-                """
-            )
+            """)
 
     def save(
             self,
