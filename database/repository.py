@@ -1,7 +1,6 @@
 """Persistence operations for user-approved plans."""
 import json
 import hashlib
-import sqlite3
 from datetime import datetime, timezone
 from uuid import uuid4
 
@@ -33,8 +32,11 @@ class PlanRepository:
         return session_id
 
     def _ensure_table(self) -> None:
+        """创建计划表，并兼容旧版本数据库结构。"""
+
         with self.connection_factory() as connection:
-            connection.execute("""
+            connection.execute(
+                """
                 CREATE TABLE IF NOT EXISTS plans (
                     plan_id TEXT PRIMARY KEY,
                     session_id TEXT NOT NULL,
@@ -49,14 +51,34 @@ class PlanRepository:
                     is_current INTEGER NOT NULL DEFAULT 1,
                     edit_reason TEXT
                 )
-            """)
-            connection.execute(
-                "CREATE INDEX IF NOT EXISTS idx_plans_session_created "
-                "ON plans(session_id, created_at DESC)"
+                """
             )
 
-            # 兼容旧数据库：历史记录没有 root_plan_id 时，
-            # 将其自身作为根计划 ID。
+            # 获取当前数据库已有字段。
+            columns = {
+                row[1]
+                for row in connection.execute(
+                    "PRAGMA table_info(plans)"
+                )
+            }
+
+            # 第一步：补齐旧数据库缺失字段。
+            migrations = {
+                "content_hash": "TEXT",
+                "root_plan_id": "TEXT",
+                "parent_plan_id": "TEXT",
+                "version": "INTEGER NOT NULL DEFAULT 1",
+                "is_current": "INTEGER NOT NULL DEFAULT 1",
+                "edit_reason": "TEXT",
+            }
+
+            for name, definition in migrations.items():
+                if name not in columns:
+                    connection.execute(
+                        f"ALTER TABLE plans ADD COLUMN {name} {definition}"
+                    )
+
+            # 第二步：字段补齐后，再回填历史数据。
             connection.execute(
                 """
                 UPDATE plans
@@ -65,17 +87,13 @@ class PlanRepository:
                 """
             )
 
-            # Migrate databases created by the first repository version.
-            columns = {row[1] for row in connection.execute("PRAGMA table_info(plans)")}
-            if "content_hash" not in columns:
-                connection.execute("ALTER TABLE plans ADD COLUMN content_hash TEXT")
-            for name, definition in (
-                ("root_plan_id", "TEXT"), ("parent_plan_id", "TEXT"),
-                ("version", "INTEGER NOT NULL DEFAULT 1"),
-                ("is_current", "INTEGER NOT NULL DEFAULT 1"), ("edit_reason", "TEXT"),
-            ):
-                if name not in columns:
-                    connection.execute(f"ALTER TABLE plans ADD COLUMN {name} {definition}")
+            # 第三步：创建查询索引。
+            connection.execute(
+                """
+                CREATE INDEX IF NOT EXISTS idx_plans_session_created
+                ON plans(session_id, created_at DESC)
+                """
+            )
 
     def save(
             self,
@@ -98,8 +116,6 @@ class PlanRepository:
         if not validation.get("is_valid"):
             raise ValueError("计划未通过校验，不能保存")
 
-        if not session_id or session_id == "unknown":
-            raise ValueError("缺少有效会话标识，不能保存计划")
         session_id = self._validate_session_id(session_id)
         plan_id = str(uuid4())
         created_at = datetime.now(timezone.utc).isoformat()
@@ -231,12 +247,18 @@ class PlanRepository:
     ) -> int | None:
         """获取指定会话下计划的数据库版本号。"""
 
+        session_id = self._validate_session_id(session_id)
+
+        if not isinstance(plan_id, str) or not plan_id.strip():
+            raise ValueError("计划 ID 无效")
+
         with self.connection_factory() as connection:
             row = connection.execute(
                 """
                 SELECT version
                 FROM plans
-                WHERE plan_id = ? AND session_id = ?
+                WHERE plan_id = ?
+                  AND session_id = ?
                 """,
                 (plan_id, session_id),
             ).fetchone()

@@ -481,7 +481,13 @@ def merge_edit_result(state, result, targets):
 
     if "all" in targets or "tasks" in targets:
         updated["tasks"] = [
-            task.model_dump(mode="json")
+            {
+                **task.model_dump(mode="json"),
+                "task_id": (
+                        task.task_id
+                        or str(uuid4())
+                ),
+            }
             for task in result.tasks
         ]
         updated["preserve_task_order"] = result.preserve_task_order
@@ -510,20 +516,22 @@ def merge_edit_result(state, result, targets):
 
     return updated
 
+
 def extract_tasks_node(
     state: dict[str, Any],
-    agent: TaskExtractionAgent
+    agent: TaskExtractionAgent,
 ) -> dict[str, Any]:
     """
     LangGraph 任务提取节点。
 
-    从 State 获取用户需求，
-    调用 TaskExtractionAgent，
-    将结构化任务写回 State。
+    统一处理：
+    1. 用户确认并保存计划
+    2. 用户取消计划或本次修改
+    3. 用户修改待确认计划
+    4. 首次任务提取和普通聊天
     """
-    messages=state.get("messages",[])
+    messages = state.get("messages", [])
 
-    # 始终从当前最新消息列表中获取最新用户输入   next（生成器，None）
     current_message = next(
         (
             message
@@ -532,67 +540,104 @@ def extract_tasks_node(
         ),
         None,
     )
+
     if current_message is None:
         return {
-            "errors":["没有获取到有效的用户需求"],
-            "status":"failed"
+            "errors": ["没有获取到有效的用户需求"],
+            "status": "failed",
         }
-    user_request=current_message.content
 
-    if not isinstance(user_request,str) or not user_request.strip():
+    user_request = current_message.content
+
+    if not isinstance(user_request, str) or not user_request.strip():
         return {
             "errors": ["没有获取到有效的用户需求"],
-            "status": "failed"
+            "status": "failed",
         }
 
-    # Handle confirmation actions before another extraction/API round trip.
-    action = user_request.strip().lower()
-    was_awaiting_confirmation = state.get("awaiting_confirmation", False)
-    previous_plan = state.get("final_plan") if was_awaiting_confirmation else None
+    user_request = user_request.strip()
+    action = user_request.lower()
 
+    was_awaiting_confirmation = state.get(
+        "awaiting_confirmation", False
+    )
+
+    # =====================================================
+    # 一、待确认计划处理：确认、取消、修改
+    # =====================================================
     if was_awaiting_confirmation:
-        # 1.用户确认计划
+
+        # -------------------------------------------------
+        # 1. 用户确认计划
+        # -------------------------------------------------
         if action in {"确认", "确认计划", "保存", "同意", "confirm"}:
-            from database.repository import  PlanRepository
+            from database.repository import PlanRepository
+
+            session_id = state.get("session_id", "")
+
             try:
                 repository = PlanRepository()
 
-                plan_id=repository.save(
-                    state.get("final_plan",{}),
-                    state.get("session_id", ""),
+                plan_id = repository.save(
+                    state.get("final_plan", {}),
+                    session_id,
                     confirmed=True,
                     parent_plan_id=state.get("base_saved_plan_id"),
                     edit_reason=state.get("pending_edit"),
                 )
+
                 saved_version = repository.get_version(
                     plan_id,
-                    state.get("session_id", ""),
+                    session_id,
                 )
-                if saved_version is None:
-                    raise RuntimeError("计划已保存，但无法读取版本信息")
 
-                saved_plan = {
-                    **state.get("final_plan", {}),
-                    "plan_version": saved_version,
-                }
+                if saved_version is None:
+                    raise RuntimeError(
+                        "计划保存后无法读取版本信息"
+                    )
 
             except Exception:
-                return {
-                    "status":"plan_confirmed",
-                    "plan_confirmed":True,
-                    "messages":[AIMessage(content="计划保存失败，请稍后重试")],
+                logger.exception("计划确认保存失败")
 
+                # 保存失败不能标记为已确认。
+                # 保留当前计划，允许用户重新确认。
+                return {
+                    "status": "awaiting_confirmation",
+                    "awaiting_confirmation": True,
+                    "awaiting_user_input": False,
+                    "messages": [
+                        AIMessage(
+                            content=(
+                                "计划暂时保存失败，请稍后再次确认。"
+                                "当前计划仍然保留。"
+                            )
+                        )
+                    ],
                 }
+
+            saved_plan = {
+                **state.get("final_plan", {}),
+                "plan_version": saved_version,
+            }
 
             return {
                 "awaiting_confirmation": False,
+                "awaiting_user_input": False,
                 "status": "plan_confirmed",
+
                 "saved_plan_id": plan_id,
                 "base_saved_plan_id": plan_id,
                 "plan_version": saved_version,
                 "final_plan": saved_plan,
+
                 "previous_plan": None,
                 "edit_snapshot": None,
+                "pending_edit": None,
+                "edit_intent": None,
+                "edited_fields": [],
+                "needs_replanning": False,
+                "plan_diff": {},
+
                 "messages": [
                     AIMessage(
                         content=(
@@ -603,190 +648,148 @@ def extract_tasks_node(
                 ],
             }
 
-        # 2.用户取消计划
+        # -------------------------------------------------
+        # 2. 用户取消计划或本次修改
+        # -------------------------------------------------
+        if action in {"取消", "取消计划", "放弃", "cancel"}:
+            edit_snapshot = state.get("edit_snapshot")
 
-        if was_awaiting_confirmation:
-
-            # 1. 用户确认保存
-            if action in {"确认", "确认计划", "保存", "同意", "confirm"}:
-                from database.repository import PlanRepository
-
-                try:
-                    repository = PlanRepository()
-
-                    plan_id = repository.save(
-                        state.get("final_plan", {}),
-                        state.get("session_id", ""),
-                        confirmed=True,
-                        parent_plan_id=state.get("base_saved_plan_id"),
-                        edit_reason=state.get("pending_edit"),
-                    )
-
-                    saved_version = repository.get_version(
-                        plan_id,
-                        state.get("session_id", ""),
-                    )
-
-                    if saved_version is None:
-                        raise RuntimeError("保存后无法读取计划版本")
-
-                except Exception:
-                    logger.exception("计划修改意图识别失败")
-
-                    # 内部异常不要直接返回给用户。
-                    # 数据库保存可能已经成功，重试由 Repository 幂等处理。
-                    return {
-                        "status": "awaiting_confirmation",
-                        "awaiting_confirmation": True,
-                        "messages": [
-                            AIMessage(
-                                content=(
-                                    "计划保存暂未完成，请稍后再次确认。"
-                                    "当前计划仍然保留。"
-                                )
-                            )
-                        ],
-                    }
-
-                saved_plan = {
-                    **state.get("final_plan", {}),
-                    "plan_version": saved_version,
-                }
+            if edit_snapshot:
+                # 修改期间取消：恢复修改前的完整 State 快照。
+                rollback_state = deepcopy(edit_snapshot)
 
                 return {
-                    "awaiting_confirmation": False,
-                    "status": "plan_confirmed",
+                    **rollback_state,
 
-                    "saved_plan_id": plan_id,
-                    "base_saved_plan_id": plan_id,
-                    "plan_version": saved_version,
-                    "final_plan": saved_plan,
-
-                    "previous_plan": None,
                     "edit_snapshot": None,
+                    "previous_plan": None,
                     "pending_edit": None,
                     "edit_intent": None,
                     "edited_fields": [],
                     "needs_replanning": False,
-                    "plan_diff": {},
 
                     "messages": [
                         AIMessage(
                             content=(
-                                f"计划已确认并保存，编号：{plan_id}，"
-                                f"当前版本：V{saved_version}"
+                                "已取消本次修改，"
+                                "修改前的计划和状态均已恢复。"
                             )
                         )
                     ],
                 }
 
-            # 2. 用户取消本次计划或修改
-            if action in {"取消", "取消计划", "放弃", "cancel"}:
-                edit_snapshot = state.get("edit_snapshot")
-                previous_plan = state.get("previous_plan")
+            # 首次创建计划时取消。
+            return {
+                "awaiting_confirmation": False,
+                "awaiting_user_input": False,
+                "needs_replanning": False,
 
-                if edit_snapshot:
-                    # 修改期间取消：恢复修改前的完整 State。
-                    rollback_state = dict(edit_snapshot)
+                "previous_plan": None,
+                "edit_snapshot": None,
+                "pending_edit": None,
+                "edit_intent": None,
+                "edited_fields": [],
+                "plan_diff": {},
 
-                    return {
-                        **rollback_state,
+                "status": "plan_cancelled",
 
-                        "edit_snapshot": None,
-                        "previous_plan": None,
-                        "pending_edit": None,
-                        "edit_intent": None,
-                        "edited_fields": [],
-                        "needs_replanning": False,
+                "messages": [
+                    AIMessage(content="已取消本次计划。")
+                ],
+            }
 
-                        "messages": [
-                            AIMessage(
-                                content="已取消本次修改，修改前的计划和状态均已恢复。"
-                            )
-                        ],
-                    }
+        # -------------------------------------------------
+        # 3. 识别用户修改意图
+        # -------------------------------------------------
+        try:
+            edit_intent = agent.classify_edit(
+                user_request,
+                conversation_context=build_plan_edit_context(state),
+            )
+        except Exception:
+            logger.exception("计划修改意图识别失败")
 
-                # 首次创建计划时取消，没有修改快照。
-                return {
-                    "awaiting_confirmation": False,
-                    "awaiting_user_input": False,
-                    "needs_replanning": False,
+            return {
+                "status": "awaiting_confirmation",
+                "awaiting_confirmation": True,
+                "messages": [
+                    AIMessage(
+                        content=(
+                            "暂时无法识别修改内容，"
+                            "原计划仍然保留，请重新描述修改要求。"
+                        )
+                    )
+                ],
+            }
 
-                    "final_plan": previous_plan or {},
+        if edit_intent.action == "unknown":
+            return {
+                "status": "awaiting_confirmation",
+                "awaiting_confirmation": True,
+                "messages": [
+                    AIMessage(
+                        content=(
+                            "请说明需要修改计划的哪一部分，"
+                            "例如预算、出发时间或任务内容。"
+                        )
+                    )
+                ],
+            }
 
-                    "previous_plan": None,
-                    "edit_snapshot": None,
-                    "pending_edit": None,
-                    "edit_intent": None,
-                    "edited_fields": [],
-                    "plan_diff": {},
+        # -------------------------------------------------
+        # 4. 保存修改前的计划和完整 State 快照
+        # -------------------------------------------------
+        previous_plan = deepcopy(state.get("final_plan", {}))
+        edit_snapshot = create_plan_edit_snapshot(state)
 
-                    "status": "plan_cancelled",
+        edit_context = build_plan_edit_context(state)
 
-                    # 不清理已保存的计划 ID。
-                    "messages": [
-                        AIMessage(content="已取消本次计划。")
-                    ],
-                }
+        # -------------------------------------------------
+        # 5. 解析并应用修改
+        # -------------------------------------------------
+        try:
+            targets = set(edit_intent.targets)
 
-            # 3. 识别用户修改意图
-            try:
-                edit_intent = agent.classify_edit(
-                    user_request,
-                    conversation_context=build_plan_edit_context(state),
+            if edit_intent.action == "replan":
+                targets = {"all"}
+
+            if not targets:
+                raise ValueError("没有识别到有效的修改目标")
+
+            updated = {}
+
+            # 完整重新规划：重新提取全部任务和约束。
+            if "all" in targets:
+                result = agent.extract(
+                    user_request=user_request,
+                    conversation_context=edit_context,
                 )
-            except Exception:
-                logger.exception("计划修改内容解析失败")
 
-                return {
-                    "status": "awaiting_confirmation",
-                    "awaiting_confirmation": True,
+                if not result.tasks:
+                    raise ValueError(
+                        "重新规划未能提取出有效任务"
+                    )
 
-                    "messages": [
-                        AIMessage(
-                            content="暂时无法识别修改内容，请重新描述。"
-                        )
-                    ],
-                }
+                updated.update(
+                    merge_edit_result(
+                        state,
+                        result,
+                        {"all"},
+                    )
+                )
 
-            if edit_intent.action == "unknown":
-                return {
-                    "status": "awaiting_confirmation",
-                    "awaiting_confirmation": True,
-                    "messages": [
-                        AIMessage(
-                            content=(
-                                "请说明需要修改计划的哪一部分，"
-                                "例如预算、出发时间或任务内容。"
-                            )
-                        )
-                    ],
-                }
-
-            # 4. 保存修改前的计划和完整 State 快照
-            previous_plan = state.get("final_plan", {})
-            edit_snapshot = create_plan_edit_snapshot(state)
-
-            edit_context = build_plan_edit_context(state)
-
-            # 5. 解析并应用修改
-            try:
-                targets = set(edit_intent.targets)
-
-                if edit_intent.action == "replan":
-                    targets.add("all")
-
-                if not targets:
-                    raise ValueError("没有识别到修改目标")
-
-                updated = {}
-
+            else:
+                # 任务级修改：执行 add / update / delete。
                 if "tasks" in targets:
+                    if not edit_intent.task_operations:
+                        raise ValueError("识别到任务修改意图，但没有生成有效的任务操作")
+
                     updated["tasks"] = apply_task_operations(
                         current_tasks=state.get("tasks", []),
                         operations=edit_intent.task_operations,
                     )
 
+                # 其他字段修改：预算、时间、地点、约束等。
                 other_targets = targets - {"tasks"}
 
                 if other_targets:
@@ -803,130 +806,15 @@ def extract_tasks_node(
                         )
                     )
 
-            except Exception:
-                return {
-                    "status": "awaiting_confirmation",
-                    "awaiting_confirmation": True,
-                    "awaiting_user_input": False,
-                    "messages": [
-                        AIMessage(
-                            content=(
-                                "修改内容解析失败，原计划仍然保留，"
-                                "请重新描述修改要求。"
-                            )
-                        )
-                    ],
-                }
+        except Exception:
+            logger.exception("计划修改内容解析或应用失败")
 
-            # 6. 清理旧规划数据，重新规划
+            # 此处尚未把 updated 写入 State。
+            # 原 State 保持不变，用户可以重新描述修改。
             return {
-                **updated,
-                **reset_planning_outputs(),
-
-                "user_request": user_request,
-                "previous_plan": previous_plan,
-                "edit_snapshot": edit_snapshot,
-
-                "base_saved_plan_id": state.get("base_saved_plan_id"),
-                "plan_version": state.get("plan_version", 0),
-
-                "pending_edit": user_request,
-                "edit_intent": edit_intent.model_dump(),
-                "edited_fields": list(targets),
-
-                "needs_replanning": True,
-
-                "awaiting_confirmation": False,
+                "status": "awaiting_confirmation",
+                "awaiting_confirmation": True,
                 "awaiting_user_input": False,
-
-                "status": "edit_requested",
-
-                "messages": [
-                    AIMessage(
-                        content="已识别修改要求，正在重新规划并校验计划。"
-                    )
-                ],
-            }
-
-        # 3.识别用户修改意图
-        try:
-            edit_intent=agent.classify_edit(
-                user_request,
-                conversation_context=build_plan_edit_context(state),)
-        except Exception:
-            return {
-                "status": "awaiting_confirmation",
-                "awaiting_confirmation": True,
-                "messages": [
-                    AIMessage(
-                        content="暂时无法识别修改内容，请重新描述。"
-                    )
-                ],
-            }
-        # 4.无法识别修改意图
-        if edit_intent.action=="unknown":
-            return {
-                "status": "awaiting_confirmation",
-                "awaiting_confirmation": True,
-                "messages": [
-                    AIMessage(
-                        content=(
-                            "请说明需要修改计划的哪一部分，"
-                            "例如修改预算、出发时间或任务地点。"
-                        )
-                    )
-                ],
-            }
-
-        # 5. 保存原计划
-        previous_plan = state.get("final_plan", {})
-        # 保存本轮修改前的完整 State 快照
-        edit_snapshot = create_plan_edit_snapshot(state)
-
-
-        # 6. 构建当前计划上下文
-        edit_context = build_plan_edit_context(state)
-
-        # 7. 提取并应用修改内容
-        try:
-            targets = set(edit_intent.targets)
-
-            if edit_intent.action == "replan":
-                targets.add("all")
-
-            if not targets:
-                raise ValueError("没有识别到修改目标")
-
-            updated = {}
-
-            # 任务级修改：直接执行增删改，不重新提取整组任务
-            if "tasks" in targets:
-                updated["tasks"] = apply_task_operations(
-                    current_tasks=state.get("tasks", []),
-                    operations=edit_intent.task_operations,
-                )
-
-            # 非任务字段修改：通过任务提取 Agent 解析具体值
-            other_targets = targets - {"tasks"}
-
-            if other_targets:
-                result = agent.extract(
-                    user_request=user_request,
-                    conversation_context=edit_context,
-                )
-
-                updated.update(
-                    merge_edit_result(
-                        state,
-                        result,
-                        other_targets,
-                    )
-                )
-
-        except Exception:
-            return {
-                "status": "awaiting_confirmation",
-                "awaiting_confirmation": True,
                 "messages": [
                     AIMessage(
                         content=(
@@ -937,7 +825,9 @@ def extract_tasks_node(
                 ],
             }
 
-        # 8. 清理旧规划结果，重新执行完整规划
+        # -------------------------------------------------
+        # 6. 清理旧规划数据，交给后续节点重新规划
+        # -------------------------------------------------
         return {
             **updated,
             **reset_planning_outputs(),
@@ -951,7 +841,7 @@ def extract_tasks_node(
 
             "pending_edit": user_request,
             "edit_intent": edit_intent.model_dump(),
-            "edited_fields": list(targets),
+            "edited_fields": sorted(targets),
 
             "needs_replanning": True,
 
@@ -962,17 +852,18 @@ def extract_tasks_node(
 
             "messages": [
                 AIMessage(
-                    content="已识别修改要求，正在重新规划并校验计划。"
+                    content=(
+                        "已识别修改要求，"
+                        "正在重新规划并校验计划。"
+                    )
                 )
             ],
         }
 
-
     # =====================================================
-    # 正常任务提取分支
-    # 首次规划、普通新需求和非待确认状态下的任务提取
+    # 二、正常任务提取分支
+    # 首次规划、普通新需求和非待确认状态
     # =====================================================
-
     try:
         conversation_context = get_conversation_context(
             messages,
@@ -984,22 +875,24 @@ def extract_tasks_node(
             conversation_context=conversation_context,
         )
 
-    except Exception as exc:
+    except Exception:
         logger.exception("任务提取失败，当前工作流无法继续")
+
         return {
             "status": "failed",
-            "errors": [
-                f"任务提取失败：请稍后重试"
-            ],
+            "errors": ["任务提取失败，请稍后重试"],
             "awaiting_user_input": False,
             "messages": [
                 AIMessage(
-                    content="暂时无法准确识别你的生活事务需求，请重新描述。"
+                    content=(
+                        "暂时无法准确识别你的生活事务需求，"
+                        "请重新描述。"
+                    )
                 )
             ],
         }
 
-    # 普通聊天不进入后续规划流程
+    # 普通聊天不进入后续规划流程。
     if not result.tasks:
         reply = (
             result.assistant_reply
@@ -1016,7 +909,7 @@ def extract_tasks_node(
             ],
         }
 
-    # 将提取结果转换为 State 可保存的数据
+    # 首次提取时为任务生成稳定 ID。
     tasks = [
         {
             **task.model_dump(mode="json"),
@@ -1027,7 +920,6 @@ def extract_tasks_node(
 
     return {
         "user_request": user_request,
-
         "tasks": tasks,
 
         "start_location": result.start_location,
@@ -1045,21 +937,19 @@ def extract_tasks_node(
         ),
 
         "constraints": result.additional_constraints,
-
         "preserve_task_order": result.preserve_task_order,
 
         "end_location": result.end_location,
-
         "end_location_address": result.end_location_address,
+
         **reset_planning_outputs(),
 
-        # 当前不是待确认状态
         "awaiting_confirmation": False,
         "awaiting_user_input": False,
         "needs_replanning": False,
 
-        # 新计划不继承旧计划的修改关系
         "previous_plan": None,
+        "edit_snapshot": None,
         "pending_edit": None,
         "edit_intent": None,
         "edited_fields": [],
@@ -1069,7 +959,6 @@ def extract_tasks_node(
 
         "status": "tasks_extracted",
     }
-
 
 def check_information_node(
     state: dict[str, Any],
@@ -1177,14 +1066,53 @@ def get_conversation_context(
     return "\n".join(context_parts)
 
 
+
 def apply_task_operations(
     current_tasks: list[dict],
     operations: list[TaskEditOperation],
 ) -> list[dict]:
-    """执行任务增删改，保持现有任务 ID 稳定。"""
+    """
+    安全执行任务增删改。
+
+    安全规则：
+    1. 原始任务列表必须是有效列表。
+    2. 现有任务 ID 必须唯一。
+    3. 同一任务每轮只能操作一次。
+    4. 只能修改白名单字段。
+    5. 更新后必须通过 Pydantic 校验。
+    6. 最终任务列表不能为空。
+    """
+    if not isinstance(current_tasks, list):
+        raise ValueError("当前任务列表格式错误")
+
+    if not isinstance(operations, list) or not operations:
+        raise ValueError("任务操作列表不能为空")
 
     tasks = [dict(task) for task in current_tasks]
 
+    # 1. 校验原始任务结构和 ID。
+    existing_ids = set()
+
+    for task in tasks:
+        if not isinstance(task, dict):
+            raise ValueError("任务数据格式错误")
+
+        task_id = task.get("task_id")
+
+        if not isinstance(task_id, str) or not task_id.strip():
+            raise ValueError("现有任务缺少有效 task_id")
+
+        if task_id in existing_ids:
+            raise ValueError(
+                f"当前计划存在重复 task_id：{task_id}"
+            )
+
+        existing_ids.add(task_id)
+
+        # 检查原有任务数据是否符合 Schema。
+        LifeTask.model_validate(task)
+
+    # 2. 允许修改的字段白名单。
     allowed_fields = {
         "title",
         "category",
@@ -1197,46 +1125,63 @@ def apply_task_operations(
         "status",
     }
 
+    # 3. 检查本轮是否重复操作同一个任务。
     operated_ids = set()
 
     for operation in operations:
         if operation.action == "add":
             continue
 
-        if operation.task_id in operated_ids:
+        task_id = operation.task_id
+
+        if not task_id:
+            raise ValueError("任务操作缺少 task_id")
+
+        if task_id in operated_ids:
             raise ValueError(
-                f"同一任务不能重复操作：{operation.task_id}"
+                f"同一任务不能重复操作：{task_id}"
             )
 
-        operated_ids.add(operation.task_id)
+        operated_ids.add(task_id)
 
+    # 4. 逐项执行任务操作。
     for operation in operations:
+
+        # 新增任务。
         if operation.action == "add":
             if operation.task is None:
                 raise ValueError("新增任务缺少任务内容")
 
             new_task = operation.task.model_dump(mode="json")
+
+            # task_id 必须由服务端生成。
             new_task["task_id"] = str(uuid4())
+
             tasks.append(new_task)
             continue
 
-        if not operation.task_id:
-            raise ValueError("任务操作缺少 task_id")
+        # 修改或删除必须指定已有任务。
+        task_id = operation.task_id
 
         indexes = [
-            i for i, task in enumerate(tasks)
-            if task.get("task_id") == operation.task_id
+            index
+            for index, task in enumerate(tasks)
+            if task.get("task_id") == task_id
         ]
 
         if len(indexes) != 1:
-            raise ValueError("目标任务不存在或 ID 不唯一")
+            raise ValueError(
+                "目标任务不存在或 ID 不唯一"
+            )
 
         index = indexes[0]
 
+        # 删除任务。
         if operation.action == "delete":
             tasks.pop(index)
             continue
 
+        # 修改任务。
         if operation.action == "update":
             updates = operation.updates
 
@@ -1244,22 +1189,35 @@ def apply_task_operations(
                 raise ValueError("修改内容不能为空")
 
             invalid_fields = set(updates) - allowed_fields
+
             if invalid_fields:
                 raise ValueError(
-                    f"不允许修改的字段：{invalid_fields}"
+                    f"不允许修改的字段：{sorted(invalid_fields)}"
                 )
 
             updated = {
                 **tasks[index],
                 **updates,
-                "task_id": operation.task_id,
+                # 不允许模型或用户修改任务身份。
+                "task_id": task_id,
             }
 
-            tasks[index] = LifeTask.model_validate(
-                updated
-            ).model_dump(mode="json")
+            validated_task = LifeTask.model_validate(updated)
 
+            tasks[index] = validated_task.model_dump(
+                mode="json"
+            )
+
+    # 5. 最终数据完整性检查。
     if not tasks:
         raise ValueError("计划至少需要保留一个任务")
+
+    final_ids = [
+        task["task_id"]
+        for task in tasks
+    ]
+
+    if len(final_ids) != len(set(final_ids)):
+        raise ValueError("任务操作后出现重复 task_id")
 
     return tasks
