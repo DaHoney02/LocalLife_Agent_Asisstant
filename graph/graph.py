@@ -143,7 +143,13 @@ def create_graph(model_name: str, is_async: bool = True):
     )
 
     # 8. 正常业务流程
-    graph.add_edge("search_places", "plan_routes")
+    graph.add_node("report_search_failure", _report_search_failure)
+    graph.add_conditional_edges(
+        "search_places",
+        lambda state: "plan_routes" if state.get("status") == "places_found" else "report_search_failure",
+        {"plan_routes": "plan_routes", "report_search_failure": "report_search_failure"},
+    )
+    graph.add_edge("report_search_failure", END)
     graph.add_edge("plan_routes", "finalize_plan")
     graph.add_edge("finalize_plan", "generate_response")
     graph.add_conditional_edges("generate_response", _route_confirmation, {
@@ -153,6 +159,15 @@ def create_graph(model_name: str, is_async: bool = True):
     graph.add_edge("await_confirmation", END)
 
     return graph
+
+
+def _report_search_failure(state: PublicState) -> dict:
+    issues = state.get("errors") or ["暂时无法获取地点，请检查出发地后重试。"]
+    return {
+        "status": "failed",
+        "awaiting_confirmation": False,
+        "messages": [AIMessage(content="地点搜索未完成。\n" + "\n".join(issues))],
+    }
 
 
 def _check_information_with_response(state: PublicState) -> dict:

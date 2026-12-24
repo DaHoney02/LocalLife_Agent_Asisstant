@@ -68,15 +68,21 @@ def create_search_places_node(
                 if city and city in (item.get("address") or "")
             ]
 
-            if not matched_locations:
+            if city and not matched_locations:
                 return {
-                    "errors": [
-                        f"起点地理编码结果与目标城市「{city}」不匹配"
-                    ],
+                    "errors": [f"起点地理编码结果与目标城市「{city}」不匹配"],
                     "status": "failed",
                 }
-
-            start_point = matched_locations[0]
+            if not city:
+                # 未写城市时只接受唯一坐标，避免把同名地点误当起点。
+                locations = list({item.get("location"): item for item in locations
+                                  if item.get("location")}.values())
+                if len(locations) != 1:
+                    return {
+                        "errors": ["起点存在多个匹配，请补充所在城市和详细地址。"],
+                        "status": "failed",
+                    }
+            start_point = matched_locations[0] if city else locations[0]
 
             center_coordinate = start_point.get("location")
             city_code = start_point.get("citycode")

@@ -175,7 +175,6 @@ class TaskExtractionResult(BaseModel):
         ),
     )
 
-
 class PlanEditIntent(BaseModel):
     """用户对当前计划的修改意图。"""
 

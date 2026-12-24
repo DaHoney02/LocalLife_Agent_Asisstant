@@ -1,6 +1,7 @@
 from datetime import datetime
 from typing import Any
 import json
+import re  # ★ 新增：用于清理代码块 / <think>
 from uuid import uuid4
 from copy import deepcopy
 
@@ -63,7 +64,7 @@ PLAN_EDIT_SNAPSHOT_FIELDS = (
 
 
 def create_plan_edit_snapshot(
-    state: dict[str, Any],
+        state: dict[str, Any],
 ) -> dict[str, Any]:
     """深拷贝计划修改前需要保护的 State 字段。"""
 
@@ -106,6 +107,7 @@ def create_plan_edit_snapshot(
         for field in PLAN_EDIT_SNAPSHOT_FIELDS
     }
 
+
 class TaskExtractionAgent:
     """
     生活事务任务提取Agent
@@ -117,10 +119,10 @@ class TaskExtractionAgent:
     4.使用pydantic进行结构化输出校验
     """
 
-    def __init__(self,llm:BaseChatModel):
-        self.llm=llm
-        #使用模型的with_structured_output结构化输出能力
-        self.structured_llm=llm.with_structured_output(
+    def __init__(self, llm: BaseChatModel):
+        self.llm = llm
+        # 使用模型的with_structured_output结构化输出能力
+        self.structured_llm = llm.with_structured_output(
             TaskExtractionResult,
             method="function_calling",
             include_raw=True
@@ -132,11 +134,140 @@ class TaskExtractionAgent:
             method="function_calling",
             include_raw=True,
         )
-    def _build_system_prompt(self)->str:
+
+    # =========================================================
+    # ★ 新增：兜底解析工具方法
+    #   用于处理模型 arguments 尾部多余 "}"、
+    #   ```json ...``` 代码块、<think>...</think> 包裹等情况
+    # =========================================================
+
+    @staticmethod
+    def _repair_json_string(s: str) -> str:
+        """
+        将模型返回的、可能带噪音或多层花括号的字符串修成合法 JSON 片段。
+        核心策略：从第一个 "{" 开始做花括号深度平衡，深度归零即截断。
+        """
+        if not isinstance(s, str):
+            return s
+        s = s.strip()
+
+        # 1) 去掉 ```json ... ``` 代码块
+        if s.startswith("```"):
+            lines = s.splitlines()
+            if lines and lines[0].strip().startswith("```"):
+                lines = lines[1:]
+            if lines and lines[-1].strip().startswith("```"):
+                lines = lines[:-1]
+            s = "\n".join(lines).strip()
+
+        # 2) 去掉推理模型的 <think>...</think>
+        s = re.sub(r"<think>.*?</think>", "", s, flags=re.DOTALL).strip()
+
+        # 由 JSON 解码器识别字符串内的括号，只截取第一个完整对象。
+        start = s.find("{")
+        if start == -1:
+            return s
+        try:
+            _, end = json.JSONDecoder().raw_decode(s[start:])
+            return s[start:start + end]
+        except json.JSONDecodeError:
+            return s[start:]
+
+    @staticmethod
+    def _extract_tool_args_str(raw_response) -> str | None:
+        """从 raw AIMessage 里取出 arguments 原始字符串。"""
+        if raw_response is None:
+            return None
+
+        # 路径 1：OpenAI / Qwen 兼容层，raw.tool_calls
+        tool_calls = getattr(raw_response, "tool_calls", None) or []
+        for tc in tool_calls:
+            args = tc.get("args") if isinstance(tc, dict) else getattr(tc, "args", None)
+            if isinstance(args, str) and args.strip():
+                return args
+            if isinstance(args, dict):
+                try:
+                    return json.dumps(args, ensure_ascii=False)
+                except Exception:
+                    continue
+
+        # 路径 2：additional_kwargs.tool_calls[].function.arguments
+        add_kwargs = getattr(raw_response, "additional_kwargs", None) or {}
+        for tc in (add_kwargs.get("tool_calls") or []):
+            func = tc.get("function", {})
+            args = func.get("arguments")
+            if isinstance(args, str) and args.strip():
+                return args
+
+        return None
+
+    def _reparse_structured(self, raw_response, parsing_error):
+        args_str = self._extract_tool_args_str(raw_response)
+        if not args_str:
+            logger.error(
+                "解析失败且无法从 raw 中提取 arguments；parsing_error=%s",
+                parsing_error,
+            )
+            return None
+
+        logger.warning(
+            "原始 arguments 解析失败，将尝试修复。len=%d，前 200 字符=%r",
+            len(args_str), args_str[:200],
+        )
+
+        repaired = self._repair_json_string(args_str)
+        logger.info(
+            "花括号平衡后长度：原=%d → 新=%d（去掉 %d 字符）",
+            len(args_str), len(repaired), len(args_str) - len(repaired),
+        )
+
+        try:
+            data = json.loads(repaired)
+        except json.JSONDecodeError as e:
+            logger.error("修复后仍无法解析：%s；repaired=%r", e, repaired[:200])
+            return None
+
+        try:
+            result = TaskExtractionResult.model_validate(data)
+        except Exception as e:
+            logger.error("修复后的 JSON 不符合 TaskExtractionResult：%s", e)
+            return None
+
+        # ★ 成功日志：下次就能一眼确认兜底生效
+        logger.info(
+            "兜底解析成功：tasks=%d, start_location=%r, total_budget=%r",
+            len(getattr(result, "tasks", []) or []),
+            getattr(result, "start_location", None),
+            getattr(result, "total_budget", None),
+        )
+        return result
+
+    def _reparse_edit_intent(self, raw_response) -> PlanEditIntent | None:
+        """classify_edit 的兜底解析。"""
+        args_str = self._extract_tool_args_str(raw_response)
+        if not args_str:
+            return None
+
+        repaired = self._repair_json_string(args_str)
+        try:
+            data = json.loads(repaired)
+        except json.JSONDecodeError as e:
+            logger.error("修改意图修复后仍无法解析：%s；repaired=%r", e, repaired[:200])
+            return None
+
+        try:
+            return PlanEditIntent.model_validate(data)
+        except Exception as e:
+            logger.error("修改意图修复后不符合 schema：%s", e)
+            return None
+
+    # =========================================================
+
+    def _build_system_prompt(self) -> str:
         """构造任务提取提示词"""
-        # 注入带时区的时间，方便辨认“今天、昨天、周三等等输入”
-        current_time=datetime.now().astimezone().isoformat()
-        return  f"""
+        # 注入带时区的时间，方便辨认"今天、昨天、周三等等输入"
+        current_time = datetime.now().astimezone().isoformat()
+        return f"""
 你是一名专业而有趣的独居生活事务任务提取助手。
 
 你的唯一职责是：
@@ -218,11 +349,19 @@ class TaskExtractionAgent:
    则正常提取 tasks，assistant_reply 返回 null。
 5. 不得将普通聊天错误识别为购物、维修、
    取件等生活事务。
-   
+6. 亲子活动、散步、看展、聚会、咖啡探店、休闲出行等
+   明确的线下活动也属于生活计划任务，必须写入 tasks，
+   category 使用 service 或 other，keyword 写活动地点/类型。
+7. 用户说"去某地点做某活动"时，地点是任务 location，
+   不是 end_location；只有用户明确说"完成后再去/回到"
+   某处时，才填写 end_location。
+8. 只要用户给出活动内容、目的地、时间或参与者中的任一
+   明确信息，就按生活任务提取，不要继续闲聊追问"是否还有其他事务"。
+
 八、任务执行顺序识别
 
-1. 如果用户明确使用“先……再……”
-   “然后……”“最后……”等表达指定任务顺序，
+1. 如果用户明确使用"先……再……"
+   "然后……""最后……"等表达指定任务顺序，
    preserve_task_order 返回 true。
 
 2. 如果用户只是列举多个生活事务，
@@ -232,8 +371,8 @@ class TaskExtractionAgent:
 3. 不得仅根据任务在句子中的出现顺序，
    就认定用户要求固定执行顺序。
 
-4. 如果用户提出“必须先完成某任务”
-   “某任务结束后才能进行另一任务”等要求，
+4. 如果用户提出"必须先完成某任务"
+   "某任务结束后才能进行另一任务"等要求，
    必须保留顺序约束。
 
 5. 无法判断时，默认返回 true，
@@ -273,14 +412,14 @@ class TaskExtractionAgent:
 
     三、识别规则
 
-    - “预算改成300元”：action=modify，targets=["budget"]。
-    - “把出发时间改成下午三点”：action=modify，targets=["start_time"]。
-    - “增加一个咖啡店”：action=modify，targets=["tasks"]。
-    - “预算改成300元，下午三点出发”：
+    - "预算改成300元"：action=modify，targets=["budget"]。
+    - "把出发时间改成下午三点"：action=modify，targets=["start_time"]。
+    - "增加一个咖啡店"：action=modify，targets=["tasks"]。
+    - "预算改成300元，下午三点出发"：
       action=modify，targets=["budget", "start_time"]。
-    - “删除药店任务，并增加一个咖啡馆”：
+    - "删除药店任务，并增加一个咖啡馆"：
       action=modify，targets=["tasks"]。
-    - “重新规划一份完整计划”：
+    - "重新规划一份完整计划"：
       action=replan，targets=["all"]。
 
     四、任务级操作规则
@@ -293,15 +432,15 @@ class TaskExtractionAgent:
     5. 用户没有明确说明目标任务且无法唯一判断时，
        不得随意选择任务。
 
-    五、其他规则
+    五、输出要求
 
-    1. 不得遗漏用户明确提出的修改目标。
-    2. 不得自行增加用户没有提出的修改。
-    3. targets 允许同时包含多个字段。
-    4. 如果 action 为 replan，targets 必须包含 all。
-    5. instruction 必须保留用户原始修改要求。
-    6. 普通聊天、确认和取消不属于计划修改。
-    7. 无法确定修改目标时返回 unknown。
+严格按照提供的数据结构返回结果。
+
+必须遵守以下输出约束：
+1. 只返回一个 JSON 对象，不要输出任何解释性文字。
+2. JSON 必须严格闭合，不得出现多余的花括号。
+3. 不得用 ```json``` 或其它 markdown 包裹。
+4. 不要在输出中使用 <think> 标签。
 
     严格按照结构化数据格式输出。
     """
@@ -337,10 +476,17 @@ class TaskExtractionAgent:
                 response=raw_response,
             )
 
+        # ★ 兜底：解析失败时从 raw 里再解一次
         if result.get("parsing_error") is not None:
-            raise ValueError("修改意图识别失败")
-
-        parsed = result.get("parsed")
+            logger.warning(
+                "修改意图解析失败，启用兜底：%s",
+                result.get("parsing_error"),
+            )
+            parsed = self._reparse_edit_intent(raw_response)
+            if parsed is None:
+                raise ValueError("修改意图识别失败")
+        else:
+            parsed = result.get("parsed")
 
         if parsed is None:
             raise ValueError("没有识别出有效的修改意图")
@@ -356,10 +502,14 @@ class TaskExtractionAgent:
 
         return parsed
 
-    def extract(self,user_request:str,conversation_context:str |None=None)->TaskExtractionResult:
+    def extract(
+            self,
+            user_request: str,
+            conversation_context: str | None = None,
+    ) -> TaskExtractionResult:
         """将自然语言转换为结构化生活任务"""
         if not user_request or not user_request.strip():
-            raise  ValueError("用户需求不能为空")
+            raise ValueError("用户需求不能为空")
 
         messages = [
             SystemMessage(
@@ -402,13 +552,21 @@ class TaskExtractionAgent:
             )
 
         # 3. 检查结构化输出解析结果
+        # ★ 关键修复：解析失败时从 raw 里再解一次，能修掉 arguments 尾部多余的 "}"
         parsing_error = result.get("parsing_error")
-        if parsing_error is not None:
-            raise ValueError(
-                f"任务结构化输出解析失败：{parsing_error}"
-            )
 
-        parsed_result = result.get("parsed")
+        if parsing_error is not None:
+            logger.warning(
+                "任务结构化输出解析失败，启用兜底解析：%s",
+                parsing_error,
+            )
+            parsed_result = self._reparse_structured(raw_response, parsing_error)
+            if parsed_result is None:
+                raise ValueError(
+                    f"任务结构化输出解析失败：{parsing_error}"
+                )
+        else:
+            parsed_result = result.get("parsed")
 
         if parsed_result is None:
             raise ValueError("模型未返回有效的结构化任务数据")
@@ -461,23 +619,38 @@ def build_plan_edit_context(state: dict[str, Any]) -> str:
     }
 
     return (
-        "以下是用户当前待修改的完整计划信息。\n"
-        "请以此为基础执行用户本轮修改。\n"
-        "没有明确要求修改的字段必须保留。\n"
-        "如果用户只修改预算，不得删除原有任务。\n"
-        "如果用户只修改时间，不得改变原有地点。\n"
-        "如果用户增加或删除任务，必须保留其他任务。\n\n"
-        + json.dumps(
-            current_plan,
-            ensure_ascii=False,
-            default=str,
-        )
+            "以下是用户当前待修改的完整计划信息。\n"
+            "请以此为基础执行用户本轮修改。\n"
+            "没有明确要求修改的字段必须保留。\n"
+            "如果用户只修改预算，不得删除原有任务。\n"
+            "如果用户只修改时间，不得改变原有地点。\n"
+            "如果用户增加或删除任务，必须保留其他任务。\n\n"
+            + json.dumps(
+        current_plan,
+        ensure_ascii=False,
+        default=str,
     )
+    )
+
 
 def merge_edit_result(state, result, targets):
     """根据修改目标合并计划字段。"""
 
     updated = {}
+    # Structured output may omit fields. Do not interpret omission as clearing.
+    field_map = {
+        "start_location": "start_location", "start_time": "start_time",
+        "budget": "total_budget", "constraints": "additional_constraints",
+        "end_location": "end_location",
+    }
+    if "all" not in targets:
+        for target, field in field_map.items():
+            if target in targets and field not in result.model_fields_set:
+                raise ValueError(f"修改结果缺少字段：{field}")
+        if "start_location" in targets and not result.start_location:
+            raise ValueError("出发地点不能为空")
+        if "start_time" in targets and result.start_time is None:
+            raise ValueError("出发时间不能为空")
 
     if "all" in targets or "tasks" in targets:
         updated["tasks"] = [
@@ -518,8 +691,8 @@ def merge_edit_result(state, result, targets):
 
 
 def extract_tasks_node(
-    state: dict[str, Any],
-    agent: TaskExtractionAgent,
+        state: dict[str, Any],
+        agent: TaskExtractionAgent,
 ) -> dict[str, Any]:
     """
     LangGraph 任务提取节点。
@@ -895,8 +1068,8 @@ def extract_tasks_node(
     # 普通聊天不进入后续规划流程。
     if not result.tasks:
         reply = (
-            result.assistant_reply
-            or "请描述你需要安排的生活事务，我可以帮你制定计划。"
+                result.assistant_reply
+                or "请描述你需要安排的生活事务，我可以帮你制定计划。"
         )
 
         return {
@@ -960,16 +1133,17 @@ def extract_tasks_node(
         "status": "tasks_extracted",
     }
 
+
 def check_information_node(
-    state: dict[str, Any],
+        state: dict[str, Any],
 ) -> dict[str, Any]:
     """
     LangGraph 信息完整性检查节点。  【规则问题：LLM做理解，代码做约束】
     """
-    if state.get("status")=="failed":
+    if state.get("status") == "failed":
         return {
-            "status":"failed",
-            "awaiting_user_input":False
+            "status": "failed",
+            "awaiting_user_input": False
         }
     service = InformationCheckService()
 
@@ -1003,11 +1177,11 @@ def check_information_node(
 
 
 def get_conversation_context(
-    messages: list,
-    exclude_latest_user: bool = True,
-    max_messages: int = 4,
-    max_chars_per_message: int = 500,
-    max_total_chars: int = 1500,
+        messages: list,
+        exclude_latest_user: bool = True,
+        max_messages: int = 4,
+        max_chars_per_message: int = 500,
+        max_total_chars: int = 1500,
 ) -> str:
     """
     提取精简的多轮对话上下文。
@@ -1066,10 +1240,9 @@ def get_conversation_context(
     return "\n".join(context_parts)
 
 
-
 def apply_task_operations(
-    current_tasks: list[dict],
-    operations: list[TaskEditOperation],
+        current_tasks: list[dict],
+        operations: list[TaskEditOperation],
 ) -> list[dict]:
     """
     安全执行任务增删改。
