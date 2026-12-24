@@ -22,3 +22,7 @@ logs/
 # 测试缓存
 .pytest_cache/
 .coverage
+
+#数据库
+*.db
+*.sqlite3

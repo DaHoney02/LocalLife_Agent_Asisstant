@@ -102,11 +102,6 @@ def create_response_node(llm):
                 f"最终目的地：{plan['end_location']}"
             )
 
-        if plan.get("final_route"):
-            lines.append(
-                "最后一段路线已列入下方结构化计划。"
-            )
-
         budget = plan.get("budget_summary") or {}
 
         if budget.get("known_cost") is not None:
@@ -176,7 +171,14 @@ def build_route_display(
 
     route_lines = []
 
-    for route in plan.get("route_segments", []):
+    routes = list(plan.get("route_segments") or [])
+    final_route = plan.get("final_route")
+    if final_route and not any(
+        route.get("segment_type") == "final_destination" for route in routes
+    ):
+        routes.append(final_route)
+
+    for route in routes:
 
         from_index = route.get("from_task_index")
         to_index = route.get("task_index")
@@ -211,7 +213,7 @@ def build_route_display(
         if duration is not None:
             line += f" · {duration} 分钟"
 
-        if route.get("status") != "available":
+        if route.get("status") == "unavailable":
             line += "（路线暂不可用）"
 
         route_lines.append(line)

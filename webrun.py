@@ -10,6 +10,7 @@ from langchain_core.messages import HumanMessage, AIMessage
 from langchain_core._api.beta_decorator import LangChainBetaWarning
 
 from graph.graph import init_app
+from graph.response import build_route_display, format_display_datetime
 from utils.helper import get_thread_id
 from database.repository import PlanRepository
 import logging
@@ -19,13 +20,13 @@ logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s | %(levelname)s | %(name)s | %(message)s",
 )
+load_dotenv(find_dotenv())
+
 SHOW_DEBUG = (
     os.getenv("LOCALLIFE_DEBUG", "false").lower() == "true"
 )
 
 warnings.filterwarnings("ignore", category=LangChainBetaWarning)
-
-_ = load_dotenv(find_dotenv())
 
 app = init_app(model_name="qwen3.5-35b-a3b")
 
@@ -80,27 +81,6 @@ def normalize_plan_data(plan):
 
     return normalized
 
-def format_display_datetime(value):
-    """统一格式化计划中的日期时间。"""
-
-    if value is None or value == "":
-        return "时间待定"
-
-    if isinstance(value, datetime):
-        dt = value
-
-    elif isinstance(value, str):
-        try:
-            dt = datetime.fromisoformat(
-                value.strip().replace("Z", "+00:00")
-            )
-        except ValueError:
-            return value
-
-    else:
-        return str(value)
-
-    return dt.strftime("%Y-%m-%d %H:%M")
 
 from decimal import Decimal, InvalidOperation
 
@@ -190,8 +170,8 @@ def format_current_plan(plan) -> str:
                 or f"任务 {index}"
             )
 
-            start = format_display_datetime(item.get("start_time"))
-            end = format_display_datetime(item.get("end_time"))
+            start = format_display_datetime(item.get("start_time")) or "时间待定"
+            end = format_display_datetime(item.get("end_time")) or "时间待定"
 
             if start != "时间待定" and end != "时间待定":
                 time_text = f"{start} - {end}"
@@ -219,52 +199,7 @@ def format_current_plan(plan) -> str:
     # 3. 出行路线
     lines.append("### 出行路线")
 
-    route_names = []
-
-    # 优先从日程中提取地点名称
-    for item in valid_schedule:
-
-        title = (
-            item.get("place_name")
-            or item.get("title")
-            or item.get("task_title")
-        )
-
-        if title and str(title) not in route_names:
-            route_names.append(str(title))
-
-    # 日程没有可用地点时，回退到执行顺序
-    if not route_names:
-
-        execution_order = plan.get("execution_order") or []
-
-        for item in execution_order:
-
-            if isinstance(item, dict):
-                name = (
-                    item.get("place_name")
-                    or item.get("task_title")
-                    or item.get("title")
-                )
-
-                if name and str(name) not in route_names:
-                    route_names.append(str(name))
-
-            elif isinstance(item, str):
-                if item and item not in route_names:
-                    route_names.append(item)
-
-    if route_names:
-
-        route_text = " → ".join(route_names)
-
-        if start_location:
-            route_text = f"{start_location} → {route_text}"
-
-        lines.append(route_text)
-
-    else:
-        lines.append("路线信息暂未整理，请参考下方日程安排。")
+    lines.extend(build_route_display(plan) or ["暂无路线信息。"])
 
     lines.append("")
 
