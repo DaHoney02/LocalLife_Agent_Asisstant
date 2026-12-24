@@ -1,15 +1,16 @@
 /* =========================================================================
-   故事小本子 · 童趣手绘风 Gradio 主题 v2
+   故事小本子 · 童趣手绘风 Gradio 主题 v4
+   - 布局随窗口大小响应
+   - 列宽由窗口/网格轨道决定，内容不会撑宽或抖动
+   - 强制浅色手账画布，消除深色模式黑边
    ========================================================================= */
 
-/* 霞鹜文楷（含 400 / 700 两档，标题才有真正的粗笔锋；国内访问慢可换自托管 woff2） */
 @import url("https://cdn.jsdelivr.net/npm/lxgw-wenkai-webfont@1.7.0/style.css");
-/* Nunito 只用于数字/英文小标签，按字重单独引入，失败也不影响中文 */
 @import url("https://cdn.jsdelivr.net/npm/@fontsource/nunito@5.0.0/400.css");
 @import url("https://cdn.jsdelivr.net/npm/@fontsource/nunito@5.0.0/700.css");
 
 :root {
-  color-scheme: light; /* 强制浅色，避免原生控件跟着系统走深色 */
+  color-scheme: light;
 
   /* —— 纸张与墨色 —— */
   --cream: #FFF6E9;
@@ -17,10 +18,10 @@
   --paper2: #F7F0E4;
   --ink: #5A4E45;
   --ink-soft: #7E6F62;
-  --ink-line: #C9B79E;      /* 手绘描边色 */
+  --ink-line: #C9B79E;
   --ink-line-soft: #E2D3BC;
 
-  /* —— 低饱和亮色（同色系里"深一号"专门给文字用） —— */
+  /* —— 低饱和亮色 —— */
   --green: #A6C68C;  --green-soft: #EDF4E6;  --green-deep: #2F4025;
   --pink: #F7BFAE;   --pink-soft: #FDECE6;   --pink-deep: #7A4238;
   --yellow: #F7D98F; --yellow-soft: #FFF6DC;  --yellow-deep: #6B5320;
@@ -28,50 +29,91 @@
   --purple: #CBBEE0; --purple-soft: #F3EFF9;  --purple-deep: #4F4068;
   --peach: #FBD3B8;  --peach-soft: #FFF0E6;   --peach-deep: #7A4B32;
 
-  /* —— 阴影：一层"纸片厚度"+ 一层柔光，代替原来的纯模糊阴影 —— */
   --shadow: 0 3px 0 #E0CFB6, 0 10px 22px -12px rgba(120, 96, 68, .42);
   --shadow-sm: 0 2px 0 #E0CFB6, 0 6px 14px -10px rgba(120, 96, 68, .35);
 
-  /* —— 歪圆角：四个角半径故意写得不一样，像手剪出来的 —— */
   --r-card: 26px 32px 24px 34px / 34px 24px 32px 26px;
   --r-btn: 18px 24px 20px 26px / 26px 20px 24px 18px;
   --r-bubble: 20px 26px 18px 28px / 26px 18px 26px 20px;
 
-  /* —— 字体：文楷带手写笔锋，数字用 Nunito，失败时一起回退 —— */
   --hand: 'LXGW WenKai', 'Xiaolai SC', 'Kaiti SC', 'STKaiti', 'KaiTi', serif;
   --number: 'Nunito', 'LXGW WenKai', 'Kaiti SC', 'KaiTi', sans-serif;
 
-  /* —— 纸纹颗粒（内联 SVG 噪点，低透明度） —— */
+  /* —— 响应式布局参数：随窗口变化，但不依赖内容宽度 —— */
+  --side-panel-width: clamp(220px, 22vw, 300px);
+  --page-gutter: clamp(12px, 2.4vw, 28px);
+
   --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='180' height='180' filter='url(%23n)' opacity='.055'/%3E%3C/svg%3E");
 }
 
-/* ---------------------------------------------------------------- 画布 */
+/* ================================================================
+   画布：强制浅色背景，覆盖 gradio-app / dark，消除左右黑边
+   ================================================================ */
 
-html, body {
+html,
+body,
+#root,
+gradio-app,
+body.dark,
+html.dark,
+gradio-app.dark,
+.dark,
+.dark body,
+.dark gradio-app {
   background-color: var(--cream) !important;
+  background-image:
+    var(--grain),
+    radial-gradient(circle, rgba(147, 116, 82, .13) 1.1px, transparent 1.3px) !important;
+  background-size: 180px 180px, 24px 24px !important;
+  background-attachment: fixed, fixed !important;
   color: var(--ink) !important;
+  color-scheme: light !important;
+}
+
+html,
+body {
+  margin: 0 !important;
+  min-height: 100%;
+  width: 100%;
   font-family: var(--hand) !important;
   overflow-x: hidden;
 }
 
-/* 奶油纸 + 点阵纸（点很淡，只作为氛围） */
-body, .gradio-container {
-  background-color: var(--cream) !important;
-  background-image:
-    var(--grain),
-    radial-gradient(circle, rgba(147, 116, 82, .13) 1.1px, transparent 1.3px);
-  background-size: 180px 180px, 24px 24px;
-  background-attachment: fixed, fixed;
+gradio-app {
+  display: block !important;
+  width: 100% !important;
+  min-height: 100vh;
+}
+
+/* 页面容器：宽度跟随窗口，不再写死最小宽度 */
+.gradio-container,
+.dark .gradio-container,
+.dark.gradio-container {
+  width: 100% !important;
+  max-width: 100% !important;
+  min-width: 0 !important;
+  margin: 0 auto !important;
+  padding: 18px var(--page-gutter) 44px !important;
+  box-sizing: border-box !important;
+  background: transparent !important;
   color: var(--ink) !important;
   font-family: var(--hand) !important;
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
 }
 
-.gradio-container {
-  max-width: 1280px !important;
-  margin: auto !important;
-  padding: 18px 26px 44px !important;
+.gradio-container > *,
+.gradio-container .main,
+.gradio-container main {
+  width: 100% !important;
+  min-width: 0 !important;
+  box-sizing: border-box !important;
+}
+
+footer,
+.footer {
+  background: transparent !important;
+  color: var(--ink-soft) !important;
 }
 
 h1, h2, h3, h4 {
@@ -92,17 +134,27 @@ p, li { line-height: 1.9; }
   background-clip: padding-box;
   border-radius: 99px;
 }
-*::-webkit-scrollbar-thumb:hover { background: #CBB79B; background-clip: padding-box; }
+*::-webkit-scrollbar-thumb:hover {
+  background: #CBB79B;
+  background-clip: padding-box;
+}
 
-/* ---------------------------------------------------------------- 顶栏 */
+/* ================================================================
+   顶栏
+   ================================================================ */
 
-.site-header { margin-bottom: 18px; }
+.site-header {
+  width: 100% !important;
+  margin-bottom: 18px;
+}
 
 .topbar {
   position: relative;
   display: flex;
   align-items: center;
   gap: 12px;
+  width: 100%;
+  box-sizing: border-box;
   padding: 10px 20px;
   background: rgba(255, 253, 248, .92) !important;
   background-image: var(--grain) !important;
@@ -113,7 +165,6 @@ p, li { line-height: 1.9; }
   box-shadow: var(--shadow) !important;
 }
 
-/* 顶栏左上角贴一小条纸胶带 */
 .topbar::before {
   content: "";
   position: absolute;
@@ -131,7 +182,12 @@ p, li { line-height: 1.9; }
 
 .brand-mark { font-size: 28px; rotate: -6deg; }
 .brand-name { font-size: 22px; font-weight: 700; }
-.brand-name span { font-size: 13px; color: var(--ink-soft); margin-left: 8px; letter-spacing: .04em; }
+.brand-name span {
+  font-size: 13px;
+  color: var(--ink-soft);
+  margin-left: 8px;
+  letter-spacing: .04em;
+}
 
 .topbar nav {
   margin-left: auto;
@@ -143,7 +199,9 @@ p, li { line-height: 1.9; }
   background: rgba(237, 244, 230, .8);
 }
 
-/* ---------------------------------------------------------------- 欢迎区 */
+/* ================================================================
+   欢迎区
+   ================================================================ */
 
 .welcome {
   position: relative;
@@ -152,8 +210,10 @@ p, li { line-height: 1.9; }
   justify-content: space-between;
   align-items: center;
   gap: 18px;
+  width: 100%;
+  box-sizing: border-box;
   min-height: 188px;
-  padding: 30px 42px;
+  padding: clamp(20px, 3vw, 30px) clamp(22px, 4vw, 42px);
   margin: 20px 0 22px;
   border: 1.8px solid var(--ink-line) !important;
   border-width: 1.7px 2px 1.9px 1.6px;
@@ -169,7 +229,6 @@ p, li { line-height: 1.9; }
   box-shadow: var(--shadow) !important;
 }
 
-/* 缝线内框 */
 .welcome::after {
   content: "";
   position: absolute;
@@ -179,7 +238,6 @@ p, li { line-height: 1.9; }
   pointer-events: none;
 }
 
-/* 右上角一条纸胶带 */
 .welcome::before {
   content: "";
   position: absolute;
@@ -202,11 +260,10 @@ p, li { line-height: 1.9; }
   position: relative;
   isolation: isolate;
   display: inline-block;
-  font-size: 42px !important;
+  font-size: clamp(30px, 4vw, 42px) !important;
   margin: 8px 0;
 }
 
-/* 手绘马克笔高亮：标题下方一笔歪歪的黄条 */
 .welcome h1::after {
   content: "";
   position: absolute;
@@ -236,6 +293,7 @@ p, li { line-height: 1.9; }
 
 .welcome-art {
   position: relative;
+  flex: 0 0 auto;
   font-size: 30px;
   line-height: 1.7;
   padding: 14px 22px;
@@ -247,7 +305,6 @@ p, li { line-height: 1.9; }
   animation: floaty 4.2s ease-in-out infinite alternate;
 }
 
-/* 贴纸上方也贴一小条胶带 */
 .welcome-art::before {
   content: "";
   position: absolute;
@@ -269,32 +326,49 @@ p, li { line-height: 1.9; }
   to   { translate: 0 -5px; rotate: -5deg; }
 }
 
-/* ---------------------------------------------------------------- 场景卡 */
+/* ================================================================
+   场景卡：响应式网格，轨道由容器决定，不按内容撑宽
+   ================================================================ */
 
-.scene-row { gap: 14px; margin: 6px 0 20px; }
+.scene-row {
+  display: grid !important;
+  grid-template-columns: repeat(6, minmax(0, 1fr)) !important;
+  gap: clamp(10px, 1.5vw, 14px) !important;
+  width: 100% !important;
+  margin: 6px 0 20px !important;
+  box-sizing: border-box !important;
+}
+
+.scene-row > * {
+  width: 100% !important;
+  min-width: 0 !important;
+}
 
 .scene-card,
 button.scene-card,
 .scene-card button {
   position: relative;
   overflow: visible;
+  width: 100% !important;
+  min-width: 0 !important;
   min-height: 74px !important;
-  padding: 12px 14px !important;
+  padding: 12px 10px !important;
   border: 1.7px solid var(--ink-line) !important;
   border-width: 1.6px 1.9px 1.7px 1.5px !important;
   border-radius: var(--r-btn) !important;
   box-shadow: var(--shadow-sm) !important;
-  font-size: 16px !important;
+  font-size: clamp(14px, 1.4vw, 16px) !important;
   font-family: var(--hand) !important;
   color: var(--ink) !important;
   background-image: var(--grain) !important;
   background-size: 180px 180px !important;
+  box-sizing: border-box !important;
+  white-space: normal !important;
   translate: 0 0;
   transition: translate .2s ease, box-shadow .2s ease, filter .2s ease !important;
   --tape: rgba(247, 217, 143, .66);
 }
 
-/* 顶部纸胶带 */
 .scene-card::before,
 button.scene-card::before,
 .scene-card button::before {
@@ -328,24 +402,29 @@ button.scene-card:active,
   box-shadow: 0 0 0 #E0CFB6, 0 3px 8px -6px rgba(120, 96, 68, .4) !important;
 }
 
-/* 每张卡片歪一点点，胶带换个颜色 */
-.peach { background-color: var(--peach-soft) !important;  --tape: rgba(247, 191, 174, .6);  rotate: -.7deg; }
-.green { background-color: var(--green-soft) !important;  --tape: rgba(166, 198, 140, .6);  rotate: .6deg; }
+.peach  { background-color: var(--peach-soft) !important;  --tape: rgba(247, 191, 174, .6);  rotate: -.7deg; }
+.green  { background-color: var(--green-soft) !important;  --tape: rgba(166, 198, 140, .6);  rotate: .6deg; }
 .yellow { background-color: var(--yellow-soft) !important; --tape: rgba(247, 217, 143, .7);  rotate: -.4deg; }
 .purple { background-color: var(--purple-soft) !important; --tape: rgba(203, 190, 224, .6); rotate: .7deg; }
-.blue { background-color: var(--blue-soft) !important;     --tape: rgba(176, 212, 230, .6); rotate: -.6deg; }
-.pink { background-color: var(--pink-soft) !important;     --tape: rgba(247, 191, 174, .65); rotate: .5deg; }
+.blue   { background-color: var(--blue-soft) !important;   --tape: rgba(176, 212, 230, .6); rotate: -.6deg; }
+.pink   { background-color: var(--pink-soft) !important;   --tape: rgba(247, 191, 174, .65); rotate: .5deg; }
 
-/* ---------------------------------------------------------------- 纸卡 */
+/* ================================================================
+   纸卡与主布局
+   - 用 Grid 固定轨道：左栏由窗口 clamp 计算，右栏 minmax(0,1fr)
+   - 内容不参与列宽计算，不会因为文本/历史内容改变而抖动
+   ================================================================ */
 
 .paper-card {
   position: relative;
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
   padding: 16px !important;
   border: 1.7px solid var(--ink-line) !important;
   border-width: 1.6px 1.9px 1.8px 1.5px !important;
   border-radius: var(--r-card) !important;
   background-color: var(--paper) !important;
-  /* 颗粒 + 横格线 + 左侧"笔记本页边线" */
   background-image:
     var(--grain),
     linear-gradient(90deg, transparent 12px, rgba(226, 150, 140, .2) 12px, rgba(226, 150, 140, .2) 13.5px, transparent 13.5px),
@@ -354,13 +433,56 @@ button.scene-card:active,
   background-repeat: repeat, no-repeat, repeat !important;
   box-shadow: var(--shadow) !important;
   color: var(--ink) !important;
+  overflow: hidden !important;
 }
 
-.main-layout { align-items: stretch; gap: 16px; }
-.side-panel { min-width: 240px; }
-.chat-panel { min-width: 0; }
+.main-layout {
+  display: grid !important;
+  grid-template-columns: var(--side-panel-width) minmax(0, 1fr) !important;
+  align-items: stretch !important;
+  gap: 16px !important;
+  width: 100% !important;
+  min-width: 0 !important;
+  box-sizing: border-box !important;
+}
 
-/* ---------------------------------------------------------------- 输入区 */
+.main-layout > .side-panel,
+.side-panel {
+  width: 100% !important;
+  min-width: 0 !important;
+  max-width: none !important;
+  box-sizing: border-box !important;
+  overflow: hidden !important;
+}
+
+.main-layout > .chat-panel,
+.chat-panel {
+  width: 100% !important;
+  min-width: 0 !important;
+  max-width: 100% !important;
+  box-sizing: border-box !important;
+  overflow: hidden !important;
+}
+
+/* 防止内部长文本、下拉选项、计划内容撑宽容器 */
+#chatbot,
+#current-plan,
+#history-detail,
+#debug-info,
+.chat-panel .markdown,
+.chat-panel .prose,
+.side-panel textarea {
+  width: 100% !important;
+  min-width: 0 !important;
+  max-width: 100% !important;
+  box-sizing: border-box !important;
+  overflow-wrap: anywhere !important;
+  word-break: break-word !important;
+}
+
+/* ================================================================
+   输入区
+   ================================================================ */
 
 .side-panel textarea,
 .side-panel input,
@@ -376,6 +498,7 @@ button.scene-card:active,
   font-family: var(--hand) !important;
   font-size: 15px !important;
   line-height: 1.7 !important;
+  box-sizing: border-box !important;
 }
 
 .chat-panel #user-input textarea {
@@ -405,9 +528,10 @@ button.scene-card:active,
   opacity: 1 !important;
 }
 
-/* ---------------------------------------------------------------- 按钮 */
+/* ================================================================
+   按钮
+   ================================================================ */
 
-/* 先给 Gradio 自带的各种小按钮兜底（复制、清空、下拉箭头等） */
 .gradio-container button {
   font-family: var(--hand) !important;
   color: var(--ink) !important;
@@ -435,7 +559,6 @@ button.scene-card:active,
   transition: translate .14s ease, box-shadow .14s ease, filter .14s ease !important;
 }
 
-/* 主操作：粉彩绿 + 深墨绿字（比"浅绿底白字"清楚得多） */
 .gradio-container .primary-button,
 .gradio-container .confirm-button {
   background-color: var(--green) !important;
@@ -461,7 +584,6 @@ button.scene-card:active,
   box-shadow: 0 5px 0 #D9C7AC, 0 12px 18px -12px rgba(120, 96, 68, .45) !important;
 }
 
-/* 按下去：像贴纸被按平 */
 .gradio-container .primary-button:active,
 .gradio-container .confirm-button:active,
 .gradio-container .cancel-button:active,
@@ -481,7 +603,6 @@ button.scene-card:active,
   cursor: not-allowed;
 }
 
-/* 焦点环：深绿实线，键盘可见 */
 .gradio-container button:focus-visible,
 .gradio-container textarea:focus-visible,
 .gradio-container input:focus-visible,
@@ -492,20 +613,29 @@ button.scene-card:active,
   border-radius: 16px !important;
 }
 
-/* ---------------------------------------------------------------- 聊天 */
+/* ================================================================
+   聊天区
+   ================================================================ */
 
 .chat-panel #chatbot {
+  width: 100% !important;
+  min-width: 0 !important;
+  min-height: 420px !important;
   background-color: rgba(247, 240, 228, .78) !important;
   background-image: var(--grain) !important;
   background-size: 180px 180px !important;
   border: 1.7px dashed #CDBBA4 !important;
   border-radius: 22px 28px 24px 30px / 28px 22px 30px 24px !important;
   padding: 12px !important;
+  box-sizing: border-box !important;
 }
 
-.chat-panel #chatbot [data-testid="chatbot"] { background: transparent !important; }
+.chat-panel #chatbot [data-testid="chatbot"] {
+  background: transparent !important;
+  width: 100% !important;
+  min-width: 0 !important;
+}
 
-/* 消息气泡：纸片感，用户侧是绿叶色便签，机器人侧是白纸 */
 .gradio-container [data-testid="user"],
 .gradio-container .message.user {
   background: var(--green-soft) !important;
@@ -517,6 +647,9 @@ button.scene-card:active,
   box-shadow: 0 2px 0 #DDE7D3, 0 6px 12px -10px rgba(90, 110, 70, .5) !important;
   padding: 10px 14px !important;
   line-height: 1.85 !important;
+  max-width: 100% !important;
+  box-sizing: border-box !important;
+  overflow-wrap: anywhere !important;
 }
 
 .gradio-container [data-testid="bot"],
@@ -530,6 +663,9 @@ button.scene-card:active,
   box-shadow: 0 2px 0 #EFE3D2, 0 8px 16px -12px rgba(120, 96, 68, .5) !important;
   padding: 10px 14px !important;
   line-height: 1.9 !important;
+  max-width: 100% !important;
+  box-sizing: border-box !important;
+  overflow-wrap: anywhere !important;
 }
 
 .gradio-container .message { animation: paper-in .26s ease-out both; }
@@ -539,7 +675,6 @@ button.scene-card:active,
   to   { opacity: 1; translate: 0 0; }
 }
 
-/* 气泡里的代码 / 引用 */
 .gradio-container pre,
 .gradio-container code {
   background: var(--paper2) !important;
@@ -548,6 +683,9 @@ button.scene-card:active,
   border-radius: 12px 14px 12px 16px !important;
   font-family: ui-monospace, 'SFMono-Regular', Menlo, monospace !important;
   font-size: .92em !important;
+  overflow-x: auto !important;
+  max-width: 100% !important;
+  box-sizing: border-box !important;
 }
 .gradio-container pre { padding: 10px 12px !important; }
 .gradio-container blockquote {
@@ -559,24 +697,84 @@ button.scene-card:active,
   color: var(--ink) !important;
 }
 
-/* 历史记录列表 */
-#saved-plans { border-radius: 18px !important; }
-#saved-plans li,
-#saved-plans .item,
-#saved-plans button {
-  border-radius: 14px 18px 16px 20px !important;
-  border: 1.4px dashed #DDCDB6 !important;
-  background: transparent !important;
+/* ================================================================
+   当前计划 / 历史计划区域
+   ================================================================ */
+
+#current-plan,
+#history-detail {
+  width: 100% !important;
+  min-width: 0 !important;
+  max-width: 100% !important;
+  box-sizing: border-box !important;
+  background: rgba(255, 253, 248, .66) !important;
+  background-image: var(--grain) !important;
+  background-size: 180px 180px !important;
+  border: 1.5px dashed rgba(201, 183, 158, .75) !important;
+  border-radius: 18px 24px 20px 26px / 24px 20px 26px 18px !important;
+  padding: 12px 16px !important;
+  color: var(--ink) !important;
+  font-family: var(--hand) !important;
+  line-height: 1.85 !important;
+  overflow-wrap: anywhere !important;
+}
+
+#current-plan:empty,
+#history-detail:empty {
+  display: none !important;
+}
+
+.gradio-container .accordion,
+.gradio-container details {
+  width: 100% !important;
+  min-width: 0 !important;
+  box-sizing: border-box !important;
+  border: 1.6px dashed var(--ink-line) !important;
+  border-radius: 18px 24px 20px 26px / 24px 20px 26px 18px !important;
+  background: rgba(255, 253, 248, .78) !important;
+  background-image: var(--grain) !important;
+  background-size: 180px 180px !important;
+  box-shadow: var(--shadow-sm) !important;
+  padding: 4px 10px 10px !important;
+  overflow: hidden !important;
+}
+
+.gradio-container .accordion > .label-wrap,
+.gradio-container details > summary {
+  font-family: var(--hand) !important;
+  color: var(--ink) !important;
+  font-size: 16px !important;
+  padding: 8px 6px !important;
+}
+
+.gradio-container [data-testid="dropdown"],
+.gradio-container .wrap-inner,
+.gradio-container select {
+  width: 100% !important;
+  min-width: 0 !important;
+  max-width: 100% !important;
+  box-sizing: border-box !important;
+  background: #FFFEFA !important;
+  background-image: var(--grain) !important;
+  background-size: 180px 180px !important;
+  border: 1.6px solid #CDBBA4 !important;
+  border-radius: 16px 20px 18px 22px / 20px 18px 22px 16px !important;
   color: var(--ink) !important;
   font-family: var(--hand) !important;
 }
-#saved-plans li:hover,
-#saved-plans button:hover {
-  background: var(--yellow-soft) !important;
-  border-color: var(--yellow) !important;
+
+.gradio-container [data-testid="dropdown"] input,
+.gradio-container [data-testid="dropdown"] span {
+  color: var(--ink) !important;
+  font-family: var(--hand) !important;
+  background: transparent !important;
+  min-width: 0 !important;
+  text-overflow: ellipsis !important;
 }
 
-/* ---------------------------------------------------------------- 其他 Gradio 部件 */
+/* ================================================================
+   其他 Gradio 部件
+   ================================================================ */
 
 .gradio-container [data-testid="block-label"],
 .gradio-container label,
@@ -584,12 +782,6 @@ button.scene-card:active,
   color: var(--ink) !important;
   background: transparent !important;
   font-family: var(--hand) !important;
-}
-
-.gradio-container select,
-.gradio-container .wrap-inner,
-.gradio-container [data-testid="dropdown"] {
-  border-radius: 14px 18px 16px 20px !important;
 }
 
 .gradio-container [role="tab"] {
@@ -614,33 +806,75 @@ button.scene-card:active,
   font-family: var(--hand) !important;
 }
 
-/* 加载中的小提示：保留原色，但换成粉彩 */
 .gradio-container .progress-bar,
-.gradio-container [data-testid="loader"] { color: var(--green) !important; }
+.gradio-container [data-testid="loader"] {
+  color: var(--green) !important;
+}
 
-/* ---------------------------------------------------------------- 响应式 */
+/* ================================================================
+   响应式断点：窗口变化时重排；文本区域始终 min-width:0，不反向撑开
+   ================================================================ */
+
+@media (max-width: 1100px) {
+  .scene-row {
+    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+  }
+}
+
+@media (max-width: 900px) {
+  .main-layout {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+
+  .main-layout > .side-panel,
+  .side-panel {
+    order: 2;
+  }
+
+  .main-layout > .chat-panel,
+  .chat-panel {
+    order: 1;
+  }
+}
 
 @media (max-width: 760px) {
-  .gradio-container { padding: 12px 12px 32px !important; }
-  .topbar { flex-wrap: wrap; padding: 10px 14px; }
+  .gradio-container {
+    padding: 12px 12px 32px !important;
+  }
+
+  .topbar {
+    flex-wrap: wrap;
+    padding: 10px 14px;
+  }
+
   .topbar::before { left: 20px; }
-  .topbar nav { width: 100%; margin: 4px 0; text-align: center; }
-  .welcome { padding: 24px; min-height: 155px; gap: 10px; }
+
+  .topbar nav {
+    width: 100%;
+    margin: 4px 0;
+    text-align: center;
+  }
+
+  .welcome {
+    padding: 24px;
+    min-height: 155px;
+    gap: 10px;
+    align-items: flex-start;
+  }
+
   .welcome h1 { font-size: 30px !important; }
   .welcome h1::after { height: 10px; bottom: 2px; }
   .welcome p { font-size: 15px; }
-  .welcome-art { font-size: 22px; padding: 8px 12px; }
-  .welcome::before { right: 20px; width: 48px; }
-  .scene-row { flex-wrap: wrap; }
-  /* 太窄时藏掉贴纸，标题才有完整宽度 */
   .welcome-art { display: none; }
-  .welcome { align-items: flex-start; }
-  .scene-card, button.scene-card, .scene-card button { flex: 1 1 42% !important; min-width: 42% !important; }
-  /* 小屏关掉歪斜，避免横向溢出 */
-  .peach, .green, .yellow, .purple, .blue, .pink { rotate: 0deg; }
-  .main-layout { flex-direction: column; }
-  .side-panel { order: 2; }
-  .chat-panel { order: 1; }
+  .welcome::before { right: 20px; width: 48px; }
+
+  .scene-row {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  }
+
+  .peach, .green, .yellow, .purple, .blue, .pink {
+    rotate: 0deg;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -653,10 +887,22 @@ button.scene-card:active,
   .welcome-art { animation: none; }
 }
 
-/* ---------------------------------------------------------------- Gradio 变量兜底
-   直接改主题变量，比逐个组件写 !important 更稳；同时覆盖深色主题默认值。 */
+/* ================================================================
+   Gradio 变量兜底
+   ================================================================ */
 
-html, body, .gradio-container, .gradio-container.dark, .gradio-container .main, .gradio-container main {
+html,
+body,
+#root,
+gradio-app,
+.dark,
+html.dark,
+body.dark,
+gradio-app.dark,
+.gradio-container,
+.gradio-container.dark,
+.gradio-container .main,
+.gradio-container main {
   --body-background-fill: #FFF6E9;
   --background-fill-primary: #FFFDF8;
   --background-fill-secondary: #F7F0E4;
@@ -696,11 +942,12 @@ html, body, .gradio-container, .gradio-container.dark, .gradio-container .main, 
   --button-cancel-text-color: #7A4238;
   --shadow-drop: 0 3px 0 #E0CFB6;
   --shadow-drop-lg: 0 10px 22px -12px rgba(120, 96, 68, .42);
-  color-scheme: light;
-  color: #5A4E45;
+  color-scheme: light !important;
+  color: #5A4E45 !important;
 }
 
-/* 原生控件（勾选框、滑块等）跟着主题色走 */
 .gradio-container input[type="checkbox"],
 .gradio-container input[type="radio"],
-.gradio-container input[type="range"] { accent-color: #8EAF7B; }
+.gradio-container input[type="range"] {
+  accent-color: #8EAF7B;
+}
